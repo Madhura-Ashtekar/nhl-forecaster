@@ -134,6 +134,19 @@ class GoalieModelTests(unittest.TestCase):
         g["starters"] = {"home": {"name": "Good Goalie", "p": 1.0}}
         self.assertEqual(m.scenarios(g, "home"), [(2, 1.0)])
 
+    def test_traded_goalie_is_not_a_possible_starter(self):
+        """Good Goalie (1) moves from SEA to SJS: SEA's possible starters drop him, but SEA's
+        usual goalie rating (the comparison point for every SEA starter) still counts him."""
+        later = with_goalies(game(200, "2026-10-25", "VGK", "SJS", 2, 1, 2.0, 2.0),
+                             [(50, "Vegas Goalie", 1, 2.0, 1)], [(1, "Good Goalie", 1, 2.0, 2)])
+        upcoming = game(999, "2026-11-01", "SEA", "SJS")
+        m = model.M2Model(m2_params())
+        list(model.walk(history() + [later, upcoming], [m]))
+        self.assertEqual(m.scenarios(upcoming, "home"), [(2, 1.0)])
+        self.assertIn(1, dict(m.usual("SEA")))
+        upcoming["starters"] = {"home": {"name": "Bad Backup", "p": 0.7}}
+        self.assertEqual(m.scenarios(upcoming, "home"), [(2, 1.0)])   # no one else left to share 30%
+
     def test_unpublished_games_still_count_starts(self):
         m = model.M2Model(m2_params())
         g = with_goalies(game(1, "2026-10-01", "SEA", "SJS", 2, 1), [(1, "Good Goalie", 1, None, 2)],

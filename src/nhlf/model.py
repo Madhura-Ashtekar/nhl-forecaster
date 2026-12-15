@@ -398,9 +398,15 @@ class M2Model(TeamModel):
             return p.g_new
         return (self.saved[gid] + p.g_new * p.g_prior) / (self.faced[gid] + p.g_prior)
 
-    def usual(self, team: str) -> list[tuple[int, float]]:
-        """The team's recent starters and their share of starts (ignoring anyone under 5%)."""
+    def usual(self, team: str, current_only: bool = False) -> list[tuple[int, float]]:
+        """The team's recent starters and their share of starts (ignoring anyone under 5%).
+        current_only: leave out goalies who have since played for another team (traded or
+        claimed), for the question "who might start tonight". The comparison point for goalie
+        quality (usual_rating) keeps them: the team ratings were learned against it, and
+        dropping them tested slightly worse (15 Dec 2026)."""
         u = self.usage.get(team) or {}
+        if current_only:
+            u = {gid: w for gid, w in u.items() if self.goalie_team.get(gid, team) == team}
         tot = sum(u.values())
         if not tot:
             return []
@@ -419,7 +425,7 @@ class M2Model(TeamModel):
         if actual:
             return [(actual[0], 1.0)]
         rep = (g.get("starters") or {}).get(side)
-        others = self.usual(team)
+        others = self.usual(team, current_only=True)
         if not rep:
             return others or [(None, 1.0)]
         gid = rep.get("id")

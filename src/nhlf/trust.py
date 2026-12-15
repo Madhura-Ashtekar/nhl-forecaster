@@ -44,7 +44,8 @@ def assess(pred: dict | None, market: dict | None, home: str, away: str) -> dict
     for side in ("away", "home"):
         gl = inputs["goalies"][side]
         if gl.get("status") and gl.get("starts", 0) < FEW_STARTS:
-            flags.append(f"{gl['name']} ({teams[side]}) has only {gl.get('starts', 0)} NHL starts")
+            n = gl.get("starts", 0)
+            flags.append(f"{gl['name']} ({teams[side]}) has only {n} NHL start{'' if n == 1 else 's'}")
         alt = _alternative(inputs, side)
         if alt and gl.get("status") != "confirmed":
             what_if.append({"team": teams[side], "goalie": alt["name"], "p_home": alt["p_home"]})
