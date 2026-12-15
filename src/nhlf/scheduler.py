@@ -54,6 +54,7 @@ def cadences(phase: str, teams_to_play: list[str]) -> dict[str, int | None]:
         "teams": 7 * 24 * 60 * MIN,
         "schedule": 60 * MIN if busy else 6 * 60 * MIN,
         "odds": {"live": 1 * MIN, "pregame": 5 * MIN, "quiet": 60 * MIN}[phase],
+        "kalshi": {"live": 15 * MIN, "pregame": 15 * MIN, "quiet": 3 * 60 * MIN}[phase],
         "goalies": 15 * MIN if busy else 3 * 60 * MIN,
         "standings": 3 * 60 * MIN,
         "lineups_today": 60 * MIN if busy and teams_to_play else None,
@@ -210,6 +211,7 @@ def _tick(conn, live_until: float | None = None) -> tuple[str, str]:
     ran = []
     plan = [
         ("odds", jobs.snapshot_odds, (ctx,)),
+        ("kalshi", jobs.snapshot_kalshi, (ctx,)),
         ("goalies", jobs.snapshot_goalies, (ctx,)),
         ("standings", jobs.snapshot_standings, (ctx,)),
         ("lineups_today", jobs.snapshot_lineups, (ctx, to_play)),

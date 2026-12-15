@@ -218,6 +218,20 @@ CREATE TABLE IF NOT EXISTS season_odds (
     PRIMARY KEY (run_date, team)
 );
 
+-- prediction-market prices for a game at a moment before it ("close": the hour before the
+-- scheduled start; "6h": six hours before). p_home: the middle of the home team's bid and ask.
+CREATE TABLE IF NOT EXISTS market_prices (
+    game_id INTEGER NOT NULL, source TEXT NOT NULL, moment TEXT NOT NULL,
+    ticker TEXT, at_utc TEXT, p_home REAL, bid REAL, ask REAL, last REAL, volume REAL, fetched_at TEXT,
+    PRIMARY KEY (game_id, source, moment)
+);
+-- live prediction-market prices of upcoming games, a new row each time the price moves
+CREATE TABLE IF NOT EXISTS market_quotes (
+    id INTEGER PRIMARY KEY,
+    game_id INTEGER NOT NULL, source TEXT NOT NULL, p_home REAL, bid REAL, ask REAL, ticker TEXT,
+    first_seen TEXT NOT NULL, last_seen TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS market_quotes_by_game ON market_quotes(game_id, source, id);
 CREATE TABLE IF NOT EXISTS job_runs (
     job TEXT PRIMARY KEY,
     last_started TEXT, last_ok TEXT, last_error TEXT, last_error_at TEXT, last_result TEXT,

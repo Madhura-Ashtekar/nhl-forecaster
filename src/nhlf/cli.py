@@ -258,6 +258,9 @@ def main(argv=None) -> int:
     bl.add_argument("--last", default=None, help="last day, e.g. 2026-12-14 (default: the latest finished day)")
     sub.add_parser("backtest-rolling", help="test re-tuning every season on the seasons before it, pick "
                                             "this season's settings and write ROLLING.md")
+    k = sub.add_parser("kalshi", help="download Kalshi's pre-game prices for finished games and compare the "
+                                      "model with the market (MARKET.md)")
+    k.add_argument("--no-download", action="store_true", help="only rewrite the report from what's saved")
     h = sub.add_parser("season-history", help="replay this season's odds for past dates (for the charts)")
     h.add_argument("--first", default=None, help="first date, e.g. 2026-10-15 (default: 15 Oct)")
     h.add_argument("--last", default=None, help="last date (default: yesterday)")
@@ -312,6 +315,18 @@ def main(argv=None) -> int:
               f"per game (± {ev['se']:.5f}) vs fixed settings over {ev['n']} games")
         print(f"in use this season: {ev['this_season']}")
         print(f"report: {config.ROOT / 'ROLLING.md'}")
+        return 0
+    elif args.cmd == "kalshi":
+        conn = db.connect()
+        if not args.no_download:
+            from .sources import kalshi
+            st = kalshi.save_prices(conn)
+            print(f"kalshi: {st['matched']} games matched, {st['priced']} priced at puck drop "
+                  f"({st['fetched']} downloaded, {st['cached']} from the cache)")
+        from . import marketcheck
+        out = marketcheck.run(conn)
+        print(out["summary"])
+        print(f"report: {config.ROOT / 'MARKET.md'}")
         return 0
     elif args.cmd == "backtest-season":
         return cmd_backtest_season(args)

@@ -62,6 +62,19 @@ def market(conn, game_id: int, start_utc: str | None) -> dict | None:
             "away_price": prices["away"][0], "partner": prices["home"][1]}
 
 
+def kalshi_price(conn, game_id: int, start_utc: str | None) -> float | None:
+    """Kalshi's home-win price: the last one saved before puck drop (the middle of its bid and
+    ask), else the closing price read back after the game."""
+    r = conn.execute(
+        """SELECT p_home FROM market_quotes WHERE game_id = ? AND source = 'kalshi'
+             AND (? IS NULL OR first_seen < ?) ORDER BY id DESC LIMIT 1""",
+        (game_id, start_utc, start_utc)).fetchone()
+    if r is None:
+        r = conn.execute("SELECT p_home FROM market_prices WHERE game_id = ? AND source = 'kalshi' "
+                         "AND moment = 'close'", (game_id,)).fetchone()
+    return r["p_home"] if r else None
+
+
 def goalies(conn, game_id: int) -> dict[str, dict]:
     out = {}
     for r in conn.execute(
@@ -82,6 +95,7 @@ def _game(conn, g: sqlite3.Row, names, preds, elo) -> dict:
     d["pred"] = preds.get(g["game_id"])
     d["elo"] = elo.get(g["game_id"])
     d["market"] = market(conn, g["game_id"], g["start_utc"])
+    d["kalshi"] = kalshi_price(conn, g["game_id"], g["start_utc"])
     d["goalies"] = goalies(conn, g["game_id"])
     d["inputs"] = json.loads(d["pred"]["inputs"]) if d["pred"] and d["pred"].get("inputs") else {}
     d["trust"] = trust.assess(d["pred"], d["market"], g["home"], g["away"])
@@ -188,7 +202,7 @@ nav a { color: var(--accent); text-decoration: none; margin-left: 12px; font-siz
 .featured { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 12px 14px; }
 .card .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-2); }
-.team-line { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 4px 14px; margin-top: 8px; }
+.team-line { display: grid; grid-template-columns: 1fr auto auto auto; align-items: baseline; gap: 4px 14px; margin-top: 8px; }
 .team-line .name { font-weight: 500; overflow-wrap: anywhere; }
 a.team { color: inherit; text-decoration: none; }
 a.team:hover { text-decoration: underline; }
@@ -349,6 +363,7 @@ def _trust(g: dict, p: float | None) -> str:
 def game_card(g: dict, label: str | None = None) -> str:
     p = g["pred"]["p_home"] if g["pred"] else None
     m = g["market"]
+    kp = g.get("kalshi")
     h_pick = p is not None and p >= 0.5
     rows = []
     for side in ("away", "home"):
@@ -356,13 +371,15 @@ def game_card(g: dict, label: str | None = None) -> str:
         mk = None if m is None else (m["p_home"] if side == "home" else 1 - m["p_home"])
         is_pick = p is not None and (h_pick == (side == "home"))
         price = _price(m[f"{side}_price"]) if m else ""
+        kx = None if kp is None else (kp if side == "home" else 1 - kp)
         rows.append(
             f'<span class="name{" pick" if is_pick else ""}"><a class="team" href="/team?t={_e(g[side])}">'
             f'{_e(g[side + "_name"])}</a>{" (home)" if side == "home" else ""}</span>'
             f'<span class="num{" pick" if is_pick else ""}">{_pct(mine)}</span>'
-            f'<span class="num mkt" title="{_e(price)}">{_pct(mk)}</span>')
+            f'<span class="num mkt" title="{_e(price)}">{_pct(mk)}</span>'
+            f'<span class="num mkt">{_pct(kx)}</span>')
     head = ('<span></span><span class="num colhead">Model</span>'
-            '<span class="num colhead">Books</span>')
+            '<span class="num colhead">Books</span><span class="num colhead">Kalshi</span>')
     split = ""
     if p is not None:
         a, h = 1 - p, p
@@ -495,7 +512,7 @@ def tonight_page(conn, day: date | None = None, now: datetime | None = None) -> 
 {refresh}<title>{_e(title)} · NHL Forecaster</title><style>{CSS}</style></head>
 <body><div class="app"><main>
 <header><h1>{_e(title)}{subtitle}</h1><nav>{nav}</nav></header>
-<div class="sub">Win chances include overtime and shootouts. "Books" is the bookmakers' price with their margin removed.</div>
+<div class="sub">Win chances include overtime and shootouts. "Books" is the bookmakers' price with their margin removed; "Kalshi" is the prediction market's (the middle of its bid and ask).</div>
 {feat_html}
 <h2>{len(games)} game{"s" if len(games) != 1 else ""}</h2>
 <div class="cards">{games_html}</div>
@@ -507,7 +524,7 @@ the live chance from the score, time, strength and pulled goalies, read every ~2
 (Game page).
 {_backtest_line()}</p>
 <p>Data: NHL (schedule, scores, odds from DraftKings via the NHL feed), MoneyPuck (expected goals),
-Daily Faceoff (goalies, lineups). Personal, non-commercial use.</p>
+Daily Faceoff (goalies, lineups), Kalshi (prediction-market prices). Personal, non-commercial use.</p>
 </footer></main></div></body></html>"""
 
 

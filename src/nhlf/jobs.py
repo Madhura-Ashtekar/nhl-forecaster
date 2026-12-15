@@ -127,6 +127,12 @@ def run_season(ctx: Context) -> str:
     return f"{season.run_today(ctx.conn)}; report card: {report.replay_current(ctx.conn)}"
 
 
+def snapshot_kalshi(ctx: Context) -> str:
+    """Kalshi's prices for the next few days' games, and closing prices of finished ones."""
+    from .sources import kalshi
+    return kalshi.snapshot(ctx.conn, util.parse_iso(ctx.now))
+
+
 def snapshot_odds(ctx: Context) -> str:
     """Today's betting prices. The feed only ever shows *now*, so this is the only way to keep
     a history of them. Records each poll (so gaps are visible) and each price change."""

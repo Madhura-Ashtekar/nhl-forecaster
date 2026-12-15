@@ -28,6 +28,7 @@ MIN_REQUEST_GAP = {
     "www.dailyfaceoff.com": 2.0,
     "moneypuck.com": 1.0,
     "peter-tanner.com": 1.0,
+    "api.elections.kalshi.com": 0.5,   # Kalshi allows far more; this is plenty
 }
 
 # Keep the Mac from idle-sleeping while games are on (and 2 hours before the next one).

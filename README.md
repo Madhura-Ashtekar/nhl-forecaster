@@ -50,6 +50,7 @@ the parser tests skip without the saved pages. Standard library only; built and 
 | What | From | How often |
 |---|---|---|
 | Betting odds (moneyline, puck line, total), with the game state at the time | NHL feed | every minute during games, 5 min before them, hourly otherwise |
+| Kalshi prediction-market price of each game in the next 3 days (`market_quotes`), and each finished game's price the hour before and 6 h before (`market_prices`) | Kalshi public market data | every 15 min on game days, every 3 h otherwise |
 | Starting goalies, projected and confirmed, for today and tomorrow | Daily Faceoff | every 15 min on game days, every 3 h otherwise |
 | Lineups, power-play and penalty-kill units, injuries | Daily Faceoff | hourly for teams still to play today; all 32 teams daily |
 | Standings | NHL feed | every 3 h |
@@ -85,6 +86,7 @@ python3 -I run.py backtest-season       # re-tune the season odds, rewrite SEASO
 python3 -I run.py backtest-trust        # check the trust score on past seasons (TRUST_BACKTEST.md)
 python3 -I run.py blind-test --days 5   # predict recent games blind, check for leaks, score (BLIND_TEST.md)
 python3 -I run.py backtest-rolling      # re-tune each season on the ones before, pick this season's (ROLLING.md)
+python3 -I run.py kalshi                # download Kalshi's past prices, compare the model with the market (MARKET.md)
 python3 -I run.py run season            # simulate the season now (normally each morning)
 python3 -I run.py run season-schedule   # fetch the whole season's schedule (normally daily)
 python3 -I run.py season-history        # replay this season's odds for past dates (for the charts)
@@ -207,7 +209,7 @@ hands back when the code changes, so edits take effect within about two minutes.
 
 ## Screens
 
-- **Tonight** (`/`): every game with model vs. bookmakers, starting goalies, who's out
+- **Tonight** (`/`): every game with model vs. bookmakers and Kalshi, starting goalies, who's out
   and what it costs, and the trust score (tap it for the reasons).
 - **Team** (`/team?t=SEA`; tap a team name): next game, who's out and what each absence
   costs, the projected lineup with each player's strengths (attack, defence, power play,
@@ -245,6 +247,8 @@ incoming connections.
 | `data/models/pregame_params.json` | The model settings the backtest tuned, its headline results, and this season's pick |
 | `BACKTEST.md` | The pre-game backtest report |
 | `ROLLING.md` | Re-tuning every season, and this season's pick |
+| `MARKET.md` | The model vs. Kalshi's prices on every game since 2025‑26 |
+| `data/history/kalshi/candles/` | Kalshi's hourly prices before each past game (settled, so never fetched twice) |
 | `LIVE_BACKTEST.md` | The live win chance's backtest report |
 | `SEASON_BACKTEST.md` | The season and playoff odds' backtest report |
 | `TRUST_BACKTEST.md` | The trust score's check on past seasons |
@@ -261,9 +265,11 @@ incoming connections.
 ## Being a good guest
 
 - Requests identify the app honestly (`nhl-forecaster/0.1`) and carry no personal details.
-- At most one request every 0.5 s to the NHL feed, every 2 s to Daily Faceoff, every 1 s to
-  MoneyPuck. Never faster than the NHL feed's own refresh (about 15–20 s) for the same page.
+- At most one request every 0.5 s to the NHL feed and to Kalshi, every 2 s to Daily Faceoff,
+  every 1 s to MoneyPuck. Never faster than the NHL feed's own refresh (about 15–20 s) for the same page.
 - Daily Faceoff: public pages only. Their robots.txt disallows `/api/`, and we never use it.
+- Kalshi: public market data only (no account, no key, no trading).
 - Data credit: [MoneyPuck](https://moneypuck.com) (expected goals),
-  [Daily Faceoff](https://www.dailyfaceoff.com) (goalies, lines, injuries), and the NHL.
+  [Daily Faceoff](https://www.dailyfaceoff.com) (goalies, lines, injuries),
+  [Kalshi](https://kalshi.com) (prediction-market prices), and the NHL.
   Personal, non-commercial use only.
