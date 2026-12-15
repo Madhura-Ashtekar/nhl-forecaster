@@ -54,7 +54,7 @@ The blend works on the log-odds of each: (1 − w) × market + w × model. The w
 
 Best weight on both seasons together (in-sample, for reference): w = 0.00.
 
-Chosen on either season, the model's weight is close to zero: mixed with the market's price, the model adds nothing the market doesn't already know. Its value is in showing *why* (goalies, lineups, luck), and in the days before the market opens.
+Chosen on either season, the model's weight is close to zero: mixed with the market's price, the model adds nothing the market doesn't already know. Its value is in explaining a number (goalies, lineups, luck), not in beating the market. What the market did teach it: a smaller home edge (ROLLING.md, "Taught by the market").
 
 ## Calibration: when each said X%, how often did that team win?
 
