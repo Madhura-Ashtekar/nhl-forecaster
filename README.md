@@ -27,6 +27,10 @@ Report card's verdicts need a few months of saved predictions.
   points land inside the 10–90% range 81% of the time.
 - The trust score: [TRUST_BACKTEST.md](TRUST_BACKTEST.md) checks its goalie part on past
   seasons; the Report card checks the rest as saved games pile up.
+- Blind test: [BLIND_TEST.md](BLIND_TEST.md) predicts the last few days' games with their
+  results hidden, locks the predictions in a file, proves nothing leaked (made-up results
+  leave every prediction identical), then scores them. 10–14 Dec 2026: 20 of 37 right with
+  22.4 expected, log loss 0.6599 (Elo 0.6980, home team always 0.7050).
 
 **Not in this repository:** the database and downloaded data (`data/`), logs, and the
 saved pages the parser tests use. `python3 -I run.py init` and `backfill` rebuild the data;
@@ -70,6 +74,7 @@ python3 -I run.py backtest-live         # test the live win chance, rewrite LIVE
                                         #   and re-learn the live model's in-game factors
 python3 -I run.py backtest-season       # re-tune the season odds, rewrite SEASON_BACKTEST.md
 python3 -I run.py backtest-trust        # check the trust score on past seasons (TRUST_BACKTEST.md)
+python3 -I run.py blind-test --days 5   # predict recent games blind, check for leaks, score (BLIND_TEST.md)
 python3 -I run.py run season            # simulate the season now (normally each morning)
 python3 -I run.py run season-schedule   # fetch the whole season's schedule (normally daily)
 python3 -I run.py season-history        # replay this season's odds for past dates (for the charts)
@@ -225,6 +230,8 @@ incoming connections.
 | `LIVE_BACKTEST.md` | The live win chance's backtest report |
 | `SEASON_BACKTEST.md` | The season and playoff odds' backtest report |
 | `TRUST_BACKTEST.md` | The trust score's check on past seasons |
+| `BLIND_TEST.md` | Recent games predicted with their results hidden, with the leak checks |
+| `data/blind/` | The locked blind-test predictions (no results in them) |
 | `data/models/season_params.json` | The season simulation's tuned settings and test results |
 | `data/models/season_replay.json` | This season's walk-forward predictions, for the Report card |
 | `data/raw/live/<game>.json.gz` | The latest play-by-play of each game read live |
