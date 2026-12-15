@@ -1,0 +1,155 @@
+# Pre-game backtest (M2)
+
+_Generated 2026-12-15T04:25:15Z by `python3 -I run.py backtest`._
+
+Walk-forward: every prediction uses only games from earlier dates. Settings were tuned on 2016‑17 → 2020‑21 and then frozen. Only regular-season games are scored. Lower log loss and Brier are better.
+
+## Test seasons: 2021‑22 → 2025‑26
+
+| Model | Games | Log loss | Brier | Picked the winner |
+|---|---:|---:|---:|---:|
+| M2: team + starting goalies | 6,560 | 0.6614 | 0.2346 | 60.0% |
+| M1: team model | 6,560 | 0.6630 | 0.2354 | 59.6% |
+| Elo | 6,560 | 0.6664 | 0.2370 | 58.8% |
+| Home team always 54.6% | 6,560 | 0.6905 | 0.2487 | 53.7% |
+
+## This season so far (2026‑27)
+
+| Model | Games | Log loss | Brier | Picked the winner |
+|---|---:|---:|---:|---:|
+| M2: team + starting goalies | 533 | 0.6555 | 0.2319 | 59.7% |
+| M1: team model | 533 | 0.6602 | 0.2341 | 59.7% |
+| Elo | 533 | 0.6659 | 0.2368 | 58.7% |
+| Home team always 54.6% | 533 | 0.6941 | 0.2505 | 51.8% |
+
+## Does M2 beat M1?
+
+Change in log loss per game, M2 minus M1 (negative = M2 better), with its standard error. A change smaller than about two standard errors could be luck.
+
+| Games | Change | ± | Verdict |
+|---|---:|---:|---|
+| Test seasons (6,560) | -0.00165 | 0.00064 | better |
+| This season (533) | -0.00473 | 0.00230 | better |
+| Test seasons: the 10% of games where tonight's goalies moved M2 most (656) | -0.00098 | 0.00352 | better, but within luck |
+
+- Tonight's goalies vs. each team's usual ones moved M2's win chance by 1.2 points on average; by 2 points or more in 18.6% of games, and by 4 or more in 2.9%.
+- Tonight's skaters vs. each team's usual lineup moved M2's win chance by 1.5 points on average; by 2 points or more in 27.7% of games, and by 4 or more in 4.5%.
+
+### Does each part earn its place?
+
+How much worse M2 does with one part switched off (log loss per game; positive = the part helps). Scope section 6: a part that doesn't help is dropped.
+
+| Part | Seasons | Games | Without it | ± |
+|---|---|---:|---:|---:|
+| Starting goalies | Test | 6,560 | +0.00018 | 0.00041 |
+| Starting goalies | This season | 533 | +0.00195 | 0.00127 |
+| Lineups | Test | 6,560 | +0.00140 | 0.00048 |
+| Lineups | This season | 533 | +0.00306 | 0.00192 |
+
+Tested and left out (14 Dec 2026), because neither helped on the tuning seasons:
+
+- **Power play / penalty kill, team level**: goals split into even-strength and power-play parts, each team's power play matched against the other's penalty kill. Change on the test seasons: +0.00000 ± 0.00002 at every setting tried. The team ratings already carry it.
+- **Power play / penalty kill, player level**: each skater's on-ice vs. off-ice expected goals on the power play and penalty kill, added to his lineup value. Best setting: tuning seasons −0.00001, test −0.00013 ± 0.00007, this season +0.00009 ± 0.00033. Too small and too uncertain to keep (settings `l_pp`, `l_pk` stay 0).
+- Special teams are still shown on the **Team** screen: who is on each unit and each player's power-play and penalty-kill numbers.
+
+## By season (log loss)
+
+| Season | Games | M2 | M1 | Elo | Home team always 54.6% | M2 picked |
+|---|---:|---:|---:|---:|---:|---:|
+| 2021‑22 | 1,312 | 0.6440 | 0.6475 | 0.6518 | 0.6907 | 63.6% |
+| 2022‑23 | 1,312 | 0.6569 | 0.6570 | 0.6605 | 0.6931 | 61.3% |
+| 2023‑24 | 1,312 | 0.6598 | 0.6602 | 0.6605 | 0.6898 | 60.7% |
+| 2024‑25 | 1,312 | 0.6592 | 0.6630 | 0.6675 | 0.6858 | 60.7% |
+| 2025‑26 | 1,312 | 0.6870 | 0.6873 | 0.6917 | 0.6933 | 54.0% |
+| 2026‑27 | 533 | 0.6555 | 0.6602 | 0.6659 | 0.6941 | 59.7% |
+
+## Calibration: when M2 said X%, did the home team win X% of the time?
+
+Test seasons. The goal (scope section 6) is every bucket within ±3 points; small buckets are noisy, so the ± column shows the normal range from luck alone.
+
+| Home win chance | Games | Model said | Happened | Gap | ± from luck |
+|---|---:|---:|---:|---:|---:|
+| 20–30% | 88 | 27.3% | 34.1% | +6.8 | 9.5 |
+| 30–40% | 613 | 36.2% | 33.6% | -2.6 | 3.9 |
+| 40–50% | 1,567 | 45.6% | 44.1% | -1.5 | 2.5 |
+| 50–60% | 2,201 | 54.9% | 54.4% | -0.5 | 2.1 |
+| 60–70% | 1,535 | 64.4% | 63.3% | -1.1 | 2.4 |
+| 70–80% | 509 | 73.7% | 76.8% | +3.1 | 3.9 |
+| 80–90% | 47 | 82.2% | 80.9% | -1.3 | 11.2 |
+
+## How often the pick won, by confidence
+
+| Band | Games | Model said | Pick won |
+|---|---:|---:|---:|
+| Toss-up (50–55%) | 2,029 | 52.4% | 52.4% |
+| Lean (55–60%) | 1,739 | 57.4% | 58.0% |
+| Favourite (60–67%) | 1,716 | 63.1% | 63.9% |
+| Strong favourite (67–100%) | 1,076 | 71.9% | 71.5% |
+
+## Overtime
+
+- Predicted share of games going to overtime: 21.5%; actual: 22.2%.
+- 3-way regulation result (home / overtime / away) log loss: 1.0356 (guessing the average rates every game: 1.0669).
+- Who wins once it's tied after regulation: a curve in the two teams' scoring rates, fitted on the tuning seasons' overtimes (home edge -0.076, strength weight 0.93). On the test seasons' 1,459 overtimes: log loss 0.6891, vs. 0.6931 for a coin flip. Home teams won 52.4% of them.
+- Until 14 Dec this split was searched with the other settings against the whole-game score. That pushed it to strength weight 3.0 and home edge −0.3: log loss 0.7163 on the same overtimes, worse than a coin flip. Fitting it on overtimes instead made no measurable difference to the whole-game score (+0.00017 ± 0.00054 per game on the test seasons, with the other settings unchanged), and the pre-game chance now agrees with the live model's at puck drop.
+- For daily use the split is refitted on every completed season (3,035 overtimes): home edge -0.036, strength weight 0.81.
+
+## Tuned settings
+
+```json
+{
+  "m2": {
+    "xg_weight": 0.3,
+    "k": 0.008,
+    "k_early": 0.0,
+    "early_games": 15,
+    "carry": 1.0,
+    "home": 0.09,
+    "b2b": 0.05,
+    "k_level": 0.0005,
+    "tie_boost": 1.3,
+    "ot_skill": 0.934,
+    "ot_home": -0.0765,
+    "g_weight": 1.5,
+    "g_prior": 400.0,
+    "g_memory": 200,
+    "g_new": -0.03,
+    "g_usage": 0.98,
+    "l_alpha": 0.01,
+    "l_beta": 0.75,
+    "l_shrink": 1000.0,
+    "l_new": -0.02,
+    "l_usage": 0.95,
+    "l_pp": 0.0,
+    "l_pk": 0.0,
+    "l_st_shrink": 200.0
+  },
+  "team_v1": {
+    "xg_weight": 0.3,
+    "k": 0.008,
+    "k_early": 0.0,
+    "early_games": 15,
+    "carry": 1.0,
+    "home": 0.09,
+    "b2b": 0.05,
+    "k_level": 0.0005,
+    "tie_boost": 1.3,
+    "ot_skill": 0.9391,
+    "ot_home": -0.0739
+  },
+  "elo": {
+    "k": 7,
+    "home": 35,
+    "carry": 0.8
+  },
+  "home_rate": 0.5463
+}
+```
+
+## Caveats
+
+- In the test seasons the pick won 0.3 points more often than the model said, on average across the bands (tuning seasons: 0.9 points more often). The model wasn't adjusted for this: that would mean tuning on the test seasons. The report card (M5) keeps watching it on this season's games.
+- The backtest knows who actually started in goal and who dressed. Live predictions only know Daily Faceoff's projected or confirmed starter and projected lineup, so real use will be slightly worse.
+- Skater values come from the two seasons before each game's season (MoneyPuck), so rookies and players who were hurt last season count as 'no record'.
+- MoneyPuck's expected-goals model was built using these same seasons, so the test seasons aren't perfectly unseen. The effect should be small.
+- No bookmakers' odds for past seasons (free sources only). Comparison with the market starts from 13 Dec 2026, when logging began.
