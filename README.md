@@ -29,8 +29,8 @@ Report card's verdicts need a few months of saved predictions.
   seasons; the Report card checks the rest as saved games pile up.
 - Blind test: [BLIND_TEST.md](BLIND_TEST.md) predicts the last few days' games with their
   results hidden, locks the predictions in a file, proves nothing leaked (made-up results
-  leave every prediction identical), then scores them. 10–14 Dec 2026: 20 of 37 right with
-  22.4 expected, log loss 0.6599 (Elo 0.6980, home team always 0.7050).
+  leave every prediction identical), then scores them. 30 Nov–14 Dec 2026: 70 of 106 right
+  with 64.3 expected, log loss 0.6258 (Elo 0.6460, home team always 0.6975).
 
 **Not in this repository:** the database and downloaded data (`data/`), logs, and the
 saved pages the parser tests use. `python3 -I run.py init` and `backfill` rebuild the data;
