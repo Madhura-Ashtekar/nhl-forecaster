@@ -103,7 +103,8 @@ class TeamParams:
     # luck fade: the ratings learn mostly from goals, which carry finishing and goaltending
     # talent but also recent bounces. When predicting, take back luck_c of each team's goals
     # minus expected goals (for, and against) per game over its last luck_games games.
-    # 0 = off. Measured: helps in every season since 2021-22, not before (BACKTEST.md).
+    # 0 = off. Measured (ROLLING.md): helps in every season since 2021-22 and in 2018-20,
+    # hurts a little in 2016-18 and 2020-21; picked for 2026-27 by re-tuning on earlier seasons.
     luck_games: int = 0
     luck_c: float = 0.0
 

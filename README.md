@@ -16,7 +16,15 @@ Report card's verdicts need a few months of saved predictions.
   background; `serve` runs it by hand instead.
 - How good is it? [BACKTEST.md](BACKTEST.md): on 2021‑22 → 2025‑26, M2's log loss beats
   M1's by 0.0025 per game (± 0.0008); both picked 59.6% of winners (Elo 58.8%, "home team
-  always" 53.7%). Its percentages are calibrated within a few points.
+  always" 53.7%). Its percentages are calibrated within a few points. That backtest knows
+  who actually dressed and started; known only the morning before, with each team's last
+  lineup, the lead over M1 is about 0.0016, and with no lineup at all it's gone.
+- Re-tuning every season: [ROLLING.md](ROLLING.md). Hockey drifts (since 2021‑22 the model
+  does better taking back part of recent luck, since 2022‑23 trusting expected goals more),
+  so each season the app
+  keeps the variant of its settings that did best on all earlier seasons. Scored only on
+  seasons after each pick, that beats fixed settings by 0.0006 log loss per game (± 0.0002)
+  over 2021‑22 → 2026‑27. This season's pick is the **luck fade**.
 - Predictions are saved before every game, so they can be checked honestly later.
 - The live chance: [LIVE_BACKTEST.md](LIVE_BACKTEST.md). On every minute of 6,560 test
   games its log loss is 0.4921 (score and time alone: 0.5079), it's calibrated within 1.7
@@ -29,8 +37,9 @@ Report card's verdicts need a few months of saved predictions.
   seasons; the Report card checks the rest as saved games pile up.
 - Blind test: [BLIND_TEST.md](BLIND_TEST.md) predicts the last few days' games with their
   results hidden, locks the predictions in a file, proves nothing leaked (made-up results
-  leave every prediction identical), then scores them. 30 Nov–14 Dec 2026: 70 of 106 right
-  with 64.3 expected, log loss 0.6258 (Elo 0.6460, home team always 0.6975).
+  leave every prediction identical), then scores them. It's a leak check first: a couple
+  of weeks of games is too few to measure skill. 30 Nov–14 Dec 2026: 72 of 106 right with
+  63.9 expected, log loss 0.6257 (Elo 0.6460, home team always 0.6975).
 
 **Not in this repository:** the database and downloaded data (`data/`), logs, and the
 saved pages the parser tests use. `python3 -I run.py init` and `backfill` rebuild the data;
@@ -75,6 +84,7 @@ python3 -I run.py backtest-live         # test the live win chance, rewrite LIVE
 python3 -I run.py backtest-season       # re-tune the season odds, rewrite SEASON_BACKTEST.md
 python3 -I run.py backtest-trust        # check the trust score on past seasons (TRUST_BACKTEST.md)
 python3 -I run.py blind-test --days 5   # predict recent games blind, check for leaks, score (BLIND_TEST.md)
+python3 -I run.py backtest-rolling      # re-tune each season on the ones before, pick this season's (ROLLING.md)
 python3 -I run.py run season            # simulate the season now (normally each morning)
 python3 -I run.py run season-schedule   # fetch the whole season's schedule (normally daily)
 python3 -I run.py season-history        # replay this season's odds for past dates (for the charts)
@@ -112,12 +122,17 @@ hands back when the code changes, so edits take effect within about two minutes.
   15 Dec the model's "usual" has a long memory, so a regular out for weeks (MacKinnon
   since 12 Nov) still counts as missing; the app's "vs. usual" lines, the Missing list and
   the trust flags still mean the last 20 games or so.
+- **Luck fade** (this season's pick, ROLLING.md): the ratings learn mostly from goals,
+  which carry finishing talent but also bounces. When predicting, the model takes back a
+  tenth of each team's goals above (or below) expected over its last 20 games. The card
+  says so when it moves a team by a point or more ("Recent luck").
+- No projected lineup yet: the team's next game assumes it dresses as in its last game.
 - Ratings → expected goals for each side → chances of a regulation win, overtime, and
   the final win % (overtime and shootouts included). Who wins a game that reaches
   overtime is fitted on past overtimes only: close to a coin flip, leaning a little to the
   stronger team (since 14 Dec; the same split the live model uses).
-- **Trust score** next to every win %: High, Medium or Low, with the likely range by puck
-  drop and the reasons (unconfirmed goalie, game-time decision, a key player just out,
+- **Trust score** next to every win %: High, Medium or Low, with how far goalie news could
+  still move it (the range covers goalies only) and the reasons (unconfirmed goalie, game-time decision, a key player just out,
   a big gap to the bookmakers, a new goalie). It never changes the win %. A team with
   few games so far is shown as a note but doesn't lower the trust: on past seasons those
   games moved no more by puck drop and were no worse calibrated (TRUST_BACKTEST.md).
@@ -127,7 +142,9 @@ hands back when the code changes, so edits take effect within about two minutes.
   seasons. The model says home teams win 54.6% of playoff games; they won 51.4%, within
   about two standard errors.
 - Every part must earn its place on the backtest: tuned on 2016‑17 → 2020‑21, judged on
-  2021‑22 → 2025‑26 without re-tuning. Power play / penalty kill didn't help the win %, so
+  2021‑22 → 2025‑26 without re-tuning. Those test seasons have since been looked at for
+  several decisions, so they flatter the model a little; the clean check from here on is
+  the saved predictions, each stamped with the settings version that made it. Power play / penalty kill didn't help the win %, so
   it is shown on the Team screen but left out of the model (see BACKTEST.md).
 - A prediction counts only if it was saved before puck drop (`predictions` table). The
   page shows the latest one saved before the game. Games before 14 Dec show M1's pick.
@@ -225,8 +242,9 @@ incoming connections.
 | `data/raw/` | Compressed copy of each fetched response, kept only when it changed |
 | `data/history/nhl/pbp/<season>/<game>.json.gz` | Full play-by-play of every finished game since 2015-16 |
 | `data/history/moneypuck/` | MoneyPuck season summaries, shot-level files, game-by-game team file |
-| `data/models/pregame_params.json` | The model settings the backtest tuned, and its headline results |
+| `data/models/pregame_params.json` | The model settings the backtest tuned, its headline results, and this season's pick |
 | `BACKTEST.md` | The pre-game backtest report |
+| `ROLLING.md` | Re-tuning every season, and this season's pick |
 | `LIVE_BACKTEST.md` | The live win chance's backtest report |
 | `SEASON_BACKTEST.md` | The season and playoff odds' backtest report |
 | `TRUST_BACKTEST.md` | The trust score's check on past seasons |

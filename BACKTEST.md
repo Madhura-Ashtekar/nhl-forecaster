@@ -1,6 +1,6 @@
 # Pre-game backtest (M2)
 
-_Generated 2026-12-15T20:07:18Z by `python3 -I run.py backtest`._
+_Generated 2026-12-15T22:36:31Z by `python3 -I run.py backtest`._
 
 Walk-forward: every prediction uses only games from earlier dates. Settings were tuned on 2016‑17 → 2020‑21 and then frozen. Only regular-season games are scored. Lower log loss and Brier are better.
 
@@ -115,6 +115,8 @@ Test seasons. The goal (scope section 6) is every bucket within ±3 points; smal
     "tie_boost": 1.3,
     "ot_skill": 0.8765,
     "ot_home": -0.0714,
+    "luck_games": 0,
+    "luck_c": 0.0,
     "g_weight": 1.5,
     "g_prior": 400.0,
     "g_memory": 200,
@@ -140,7 +142,9 @@ Test seasons. The goal (scope section 6) is every bucket within ±3 points; smal
     "k_level": 0.0005,
     "tie_boost": 1.3,
     "ot_skill": 0.9391,
-    "ot_home": -0.0739
+    "ot_home": -0.0739,
+    "luck_games": 0,
+    "luck_c": 0.0
   },
   "elo": {
     "k": 7,
@@ -154,7 +158,9 @@ Test seasons. The goal (scope section 6) is every bucket within ±3 points; smal
 ## Caveats
 
 - In the test seasons the pick won 0.2 points less often than the model said, on average across the bands (tuning seasons: 1.2 points more often). The model wasn't adjusted for this: that would mean tuning on the test seasons. The report card (M5) keeps watching it on this season's games.
-- The backtest knows who actually started in goal and who dressed. Live predictions only know Daily Faceoff's projected or confirmed starter and projected lineup, so real use will be slightly worse.
+- The backtest knows who actually started in goal and who dressed. Live predictions only know Daily Faceoff's projected or confirmed starter and projected lineup. Measured on the test seasons (15 Dec 2026): with each team's previous-game lineup and usual goalies, M2 scores about 0.6615 (lead over M1 about 0.0016 instead of 0.0025); with no lineup at all, about 0.6631, no better than M1.
+- The test seasons have been used for several decisions since they were first scored (keeping settings, the overtime split, the lineup memory), so they flatter the model a little. ROLLING.md scores a procedure seasons ahead; the saved predictions, stamped with a settings version, are the clean check from here on.
+- The live model adds this season's pick from ROLLING.md (the luck fade) on top of the settings in this report.
 - Skater values come from the two seasons before each game's season (MoneyPuck), so rookies and players who were hurt last season count as 'no record'.
 - MoneyPuck's expected-goals model was built using these same seasons, so the test seasons aren't perfectly unseen. The effect should be small.
 - No bookmakers' odds for past seasons (free sources only). Comparison with the market starts from 13 Dec 2026, when logging began.

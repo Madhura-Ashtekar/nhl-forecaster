@@ -163,7 +163,7 @@ def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, t
     divisions: team -> (division, conference).
     latest_lineups: team -> skater ids (or (id, name, position) triples) to use for its
     next INJURY_GAMES games; teams not listed use who dressed in their last game."""
-    m2prm = m2prm or backtest.load_m2_params()
+    m2prm = m2prm or backtest.load_m2_params(with_pick=season == config.CURRENT_SEASON)
     games = []
     for g in all_games:
         if g["season"] > season:

@@ -47,7 +47,7 @@ Log loss for today's settings; for every other variant, the change from it (nega
 
 What the variants change (model.py, M2Params): `xg_weight` is the share of expected goals (vs actual goals) the ratings learn from; `k` how far one game moves a rating; `home` home ice; `g_weight` how much the starting goalie counts; `l_beta` how much a skater's on-ice impact counts; the luck fade takes back part of each team's recent goals minus expected goals.
 
-Base settings: tuned by `backtest` on 2016-17 to 2020-21.
+Base settings: tuned by `backtest` on 2016-17 to 2020-21, with the overtime split refitted on every completed season (the same for every variant).
 
 ```json
 {

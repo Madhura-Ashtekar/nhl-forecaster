@@ -41,7 +41,7 @@ def _inputs(m2, g, pred) -> dict:
 
 
 def rows(games: list[dict]) -> list[dict]:
-    m2 = model.M2Model(backtest.load_m2_params(), backtest.skater_records(games))
+    m2 = model.M2Model(backtest.load_m2_params(with_pick=False), backtest.skater_records(games))  # past seasons
     out = []
     for g, pred in model.walk(games, [m2]):
         if g["season"] not in SEASONS or g["game_type"] != 2 or g["home_score"] is None:

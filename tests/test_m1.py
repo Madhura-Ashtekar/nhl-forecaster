@@ -125,8 +125,10 @@ class PostponedAndMissedGamesTests(unittest.TestCase):
                                row(4, "2026-12-13", "PPD"), row(5, "2026-12-14", "FUT"), row(6, "2026-11-01", "FUT")],
                         "2026-12-01T00:00:00Z")
         days = jobs.stale_days(conn, date(2026, 12, 15))
+        self.assertEqual(days, ["2026-12-12", "2026-12-10"])   # not yesterday (read anyway), not 6 weeks back
+        db.upsert_games(conn, [row(7, "2026-12-05", "FUT"), row(8, "2026-12-06", "FUT")], "2026-12-01T00:00:00Z")
+        self.assertEqual(jobs.stale_days(conn, date(2026, 12, 15)), ["2026-12-12", "2026-12-10", "2026-12-06"])
         conn.close()
-        self.assertEqual(days, ["2026-12-10", "2026-12-12"])   # not yesterday (read anyway), not 6 weeks back
 
 
 class LoadGamesTests(unittest.TestCase):

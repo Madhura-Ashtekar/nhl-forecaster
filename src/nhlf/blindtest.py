@@ -25,7 +25,8 @@ Step 3, score. Read the locked file back, look up the results in the database, a
 BLIND_TEST.md.
 
 Nothing here was tuned on these games: the settings come from 2016-21 (BACKTEST.md), the
-overtime split and this season's pick (ROLLING.md) from seasons before this one, and skater
+overtime split and this season's pick (ROLLING.md) from seasons before this one (though the
+menu the pick comes from was written after experiments that included this season), and skater
 values from the two seasons before this one. The window is small: this is first a leak
 check; BACKTEST.md and ROLLING.md measure skill.
 """
@@ -301,8 +302,9 @@ def write(rs: list[dict], path: str, digest: str, first: str, last: str, leak: d
           "from earlier days. Not the score, how it ended, expected goals, the goalies' goals allowed, or "
           "relief goalies (a relief appearance usually means the starter was pulled).", "",
           "**Settings:** the tuned settings come from a walk that stops at the end of 2020–21; the overtime "
-          "split and this season's pick (ROLLING.md) from completed seasons before this one. None of them saw "
-          "this season. Skater values use only the two seasons before this one.", "",
+          "split and this season's pick (ROLLING.md) from completed seasons before this one. But the menu the "
+          "pick comes from, the luck fade included, was written after experiments that took in this season, "
+          "these days among them. Skater values use only the two seasons before this one.", "",
           "**Scramble test.** For each day, every result from that day on was replaced with a made-up one (winner "
           "flipped, random scores, expected goals and goalie numbers, a fake relief goalie) and the whole walk "
           "was run again. If anything about a game's result reached its prediction, the prediction would move.",
@@ -322,9 +324,9 @@ def write(rs: list[dict], path: str, digest: str, first: str, last: str, leak: d
         sb = score(before, "p_home")
         early_a = score([r for r in rs if r["date"] < last], "p_home")
         early_b = score([r for r in before if r["date"] < last], "p_home")
-        L += ["**Settings from before 15 Dec.** The lineup-memory change was made on 15 Dec, after looking at "
-              "14 Dec's misses, so it's fair to ask whether it was shaped by these games. Its settings were tuned "
-              "on 2016–21 only. With the settings from before that change, the same blind test gives "
+        L += ["**Settings from before 15 Dec.** The changes of 15 Dec (the lineup memory, then the luck fade) "
+              "were made after looking at 14 Dec's misses and at recent seasons, so it's fair to ask whether they "
+              "were shaped by these games. With the model as it was before them, the same blind test gives "
               f"{sb['right']} of {sb['n']} right, log loss {sb['ll']:.4f} (today's: {s['p_home']['right']} of {n}, "
               f"{s['p_home']['ll']:.4f}). Leaving out {last}, the day that was reviewed: before "
               f"{early_b['right']} of {early_b['n']}, {early_b['ll']:.4f}; today's {early_a['right']} of "
@@ -402,7 +404,8 @@ def run(conn, days: int = 5, last: str | None = None, log=print) -> dict:
     log(f"locked {len(rows)} predictions in {path} (SHA-256 {digest})")
     leak = leak_check(games, rows, first, last, records, log)
     before = predict_window(games, first, last, lambda *_: None,
-                            m2_params=replace(backtest.load_m2_params(), **BEFORE_15_DEC), records=records)
+                            m2_params=replace(backtest.load_m2_params(with_pick=False), **BEFORE_15_DEC),
+                            records=records)
     raw = open(path, "rb").read()
     assert hashlib.sha256(raw).hexdigest() == digest, "the locked file changed"
     rs = results(conn, json.loads(raw)["games"])

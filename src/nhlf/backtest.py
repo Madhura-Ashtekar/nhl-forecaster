@@ -266,25 +266,34 @@ def test_summary() -> dict | None:
     return json.loads(PARAMS_PATH.read_text()).get("test")
 
 
+def _known(cls, d: dict) -> dict:
+    """Only the settings this version of the code knows (the file may come from another)."""
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in d.items() if k in names}
+
+
 def load_params():
     """The tuned settings, or the defaults in model.py if `backtest` hasn't run yet."""
     if not PARAMS_PATH.exists():
         return model.TeamParams(), model.EloParams(), 0.54
     d = json.loads(PARAMS_PATH.read_text())
-    return model.TeamParams(**d["team_v1"]), model.EloParams(**d["elo"]), d["home_rate"]
+    return (model.TeamParams(**_known(model.TeamParams, d["team_v1"])),
+            model.EloParams(**_known(model.EloParams, d["elo"])), d["home_rate"])
 
 
 def load_m2_params(with_pick: bool = True) -> model.M2Params:
     """M2's tuned settings; before M2 is tuned, M1's settings plus the goalie defaults.
-    with_pick: plus the changes `backtest-rolling` picked for this season (rolling.py)."""
+    with_pick: plus the changes `backtest-rolling` picked for this season (rolling.py). Use
+    with_pick=False for anything scored on past seasons: the pick was chosen on them. After
+    CURRENT_SEASON moves on, the old pick no longer applies until `backtest-rolling` runs."""
     team, _, _ = load_params()
     if PARAMS_PATH.exists():
         saved = json.loads(PARAMS_PATH.read_text())
         if saved.get("m2"):
-            prm = model.M2Params(**saved["m2"])
+            prm = model.M2Params(**_known(model.M2Params, saved["m2"]))
             pick = saved.get("season_pick")
             if with_pick and pick and pick.get("season") == config.CURRENT_SEASON:
-                prm = replace(prm, **pick["changes"])
+                prm = replace(prm, **_known(model.M2Params, pick["changes"]))
             return prm
     return model.M2Params(**asdict(team))
 
@@ -478,8 +487,16 @@ def report(rows, team, elo, home_rate, tune_rows, m2=None, parts=None, ot_use=No
              "would mean tuning on the test seasons. The report card (M5) keeps watching it on this "
              "season's games.")
     L.append("- The backtest knows who actually started in goal and who dressed. Live predictions "
-             "only know Daily Faceoff's projected or confirmed starter and projected lineup, so real "
-             "use will be slightly worse.")
+             "only know Daily Faceoff's projected or confirmed starter and projected lineup. Measured "
+             "on the test seasons (15 Dec 2026): with each team's previous-game lineup and usual "
+             "goalies, M2 scores about 0.6615 (lead over M1 about 0.0016 instead of 0.0025); with no "
+             "lineup at all, about 0.6631, no better than M1.")
+    L.append("- The test seasons have been used for several decisions since they were first scored "
+             "(keeping settings, the overtime split, the lineup memory), so they flatter the model a "
+             "little. ROLLING.md scores a procedure seasons ahead; the saved predictions, stamped with "
+             "a settings version, are the clean check from here on.")
+    L.append("- The live model adds this season's pick from ROLLING.md (the luck fade) on top of the "
+             "settings in this report.")
     L.append("- Skater values come from the two seasons before each game's season (MoneyPuck), so "
              "rookies and players who were hurt last season count as 'no record'.")
     L.append("- MoneyPuck's expected-goals model was built using these same seasons, so the "

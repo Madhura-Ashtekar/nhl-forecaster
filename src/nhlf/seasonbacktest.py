@@ -108,7 +108,7 @@ def playoff_series(conn, seasons=TUNE + TEST) -> list[dict]:
     from collections import defaultdict
     from . import backtest
     games = model.load_games(conn)
-    prm = backtest.load_m2_params()
+    prm = backtest.load_m2_params(with_pick=False)  # past seasons
     records = backtest.skater_records(games)
     out = []
     for s in seasons:

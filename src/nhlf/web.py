@@ -655,9 +655,12 @@ def team_page(conn, team: str, now: datetime | None = None) -> str | None:
             (r["injury_status"] or "").lower(), r["injury_status"] or "out")
         news = f'<div class="note">{_e((r["news"] or "")[:220])}</div>' if r["news"] else ""
         out_rows.append(f"<li>{_e(r['player'])} <span class=\"sub\">({_e(status)}{cost})</span>{news}</li>")
+    lu_now = inputs.get("lineups", {}).get(side, {}) if side else {}
+    where = "last game's lineup" if lu_now.get("last_game") else "projected lineup"
     for c in costs.values():
         if c["pts"] >= 0.005:
-            out_rows.append(f"<li>{_e(c['name'])} <span class=\"sub\">(usually plays, not in the projected lineup · "
+            why = f"now with {_e(c['now_with'])}" if c.get("now_with") else f"usually plays, not in the {where}"
+            out_rows.append(f"<li>{_e(c['name'])} <span class=\"sub\">({why} · "
                             f"costs about {_pts(c['pts'])} tonight)</span></li>")
     lu_side = inputs.get("lineups", {}).get(side, {}) if side else {}
     effect = ""

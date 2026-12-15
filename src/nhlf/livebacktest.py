@@ -154,7 +154,7 @@ def run(log=print) -> dict:
 
     # overtime split: M2's own vs. the refit
     from .backtest import load_m2_params
-    prm = load_m2_params()
+    prm = load_m2_params(with_pick=False)  # past seasons
     ot_rows = [(math.log(rates[g["game_id"]][0] / rates[g["game_id"]][1]), g["home_won"])
                for g in test if g["game_id"] in rates and g["reg_diff"] == 0]
     ot_ll = {}

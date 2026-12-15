@@ -68,12 +68,14 @@ STALE_DAYS_PER_RUN = 3
 
 def stale_days(conn, today) -> list[str]:
     """Earlier days (before yesterday) with games that never got marked finished, e.g.
-    because the Mac slept through them. Oldest first, a few per run."""
+    because the Mac slept through them. Newest first, a few per run, so a day that never
+    resolves (a game the NHL dropped or moved) can't crowd out a newer missed one; it
+    stops being asked about after STALE_DAYS_BACK days."""
     rows = conn.execute(
         """SELECT DISTINCT game_date FROM games
            WHERE game_type IN (2, 3) AND game_date >= ? AND game_date < ?
              AND state NOT IN ('OFF', 'FINAL', 'PPD', 'SUSP', 'CNCL')
-           ORDER BY game_date LIMIT ?""",
+           ORDER BY game_date DESC LIMIT ?""",
         ((today - timedelta(days=STALE_DAYS_BACK)).isoformat(), (today - timedelta(days=1)).isoformat(),
          STALE_DAYS_PER_RUN)).fetchall()
     return [r[0] for r in rows]

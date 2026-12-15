@@ -362,7 +362,8 @@ def pregame_history(conn) -> dict[int, tuple[float, float, float]]:
     walk-forward (each uses only earlier results), as in the backtest."""
     from . import backtest, model
     games = model.load_games(conn)
-    m2 = model.M2Model(backtest.load_m2_params(), backtest.skater_records(games))
+    m2 = model.M2Model(backtest.load_m2_params(with_pick=False),  # every season: not this season's pick
+                       backtest.skater_records(games))
     return {g["game_id"]: (p["m2"]["lam_home"], p["m2"]["lam_away"], p["m2"]["home"])
             for g, p in model.walk(games, [m2]) if g["home_score"] is not None}
 

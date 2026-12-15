@@ -302,6 +302,31 @@ class LineupTests(unittest.TestCase):
         self.assertTrue(any("No projected lineup for SJS" in f for f in t["flags"]))
 
 
+class SettingsFileTests(unittest.TestCase):
+    def test_pick_and_unknown_settings(self):
+        """This season's pick applies on request only; settings this code doesn't know are ignored."""
+        from nhlf import backtest, config
+        from dataclasses import asdict
+        saved = backtest.PARAMS_PATH
+        with tempfile.TemporaryDirectory() as d:
+            backtest.PARAMS_PATH = Path(d) / "p.json"
+            try:
+                m2 = dict(asdict(model.M2Params()), some_future_setting=1.0)
+                backtest.PARAMS_PATH.write_text(json.dumps({
+                    "team_v1": dict(asdict(model.TeamParams()), some_future_setting=1.0),
+                    "elo": asdict(model.EloParams()), "m2": m2, "home_rate": 0.54,
+                    "season_pick": {"season": config.CURRENT_SEASON, "changes": {"luck_games": 20, "luck_c": 0.1}}}))
+                self.assertEqual(backtest.load_params()[2], 0.54)
+                self.assertEqual(backtest.load_m2_params().luck_games, 20)
+                self.assertEqual(backtest.load_m2_params(with_pick=False).luck_games, 0)
+                d2 = json.loads(backtest.PARAMS_PATH.read_text())
+                d2["season_pick"]["season"] = config.CURRENT_SEASON - 10001   # last season's pick
+                backtest.PARAMS_PATH.write_text(json.dumps(d2))
+                self.assertEqual(backtest.load_m2_params().luck_games, 0)
+            finally:
+                backtest.PARAMS_PATH = saved
+
+
 class ReportTests(unittest.TestCase):
     def test_latest_report_before_now(self):
         conn = db.connect(":memory:")

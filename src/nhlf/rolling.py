@@ -1,8 +1,8 @@
 """Re-tune every season: does picking settings from recent seasons beat fixed settings?
 
 `backtest` tunes once, on 2016-17 to 2020-21, and tests on the five seasons after. But
-hockey drifts: home ice has shrunk, and since 2021-22 the model does better when it trusts
-expected goals more and recent goals less. So this tests a procedure instead of one set of
+hockey drifts: since 2021-22 the model does better taking back part of recent luck, and
+since 2022-23 trusting expected goals more. So this tests a procedure instead of one set of
 settings: each summer, look at a short menu of variants of today's settings, keep the one
 that scored best on every season so far, and use it for the next season.
 
@@ -160,7 +160,8 @@ def report(ev: dict, base: model.M2Params) -> str:
           "`g_weight` how much the starting goalie counts; `l_beta` how much a skater's on-ice impact counts; "
           "the luck fade takes back part of each team's recent goals minus expected goals.", "",
           f"Base settings: tuned by `backtest` on {_season(min(backtest.TUNE_SEASONS))} to "
-          f"{_season(max(backtest.TUNE_SEASONS))}.", "",
+          f"{_season(max(backtest.TUNE_SEASONS))}, with the overtime split refitted on every completed season "
+          "(the same for every variant).", "",
           "```json", json.dumps({k: v for k, v in asdict(base).items()}, indent=2), "```", ""]
     return "\n".join(L)
 
