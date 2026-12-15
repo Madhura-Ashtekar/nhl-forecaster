@@ -98,6 +98,19 @@ class DbTests(unittest.TestCase):
         rows = self.conn.execute("SELECT value, first_seen, last_seen FROM odds ORDER BY id").fetchall()
         self.assertEqual([tuple(r) for r in rows], [(-150.0, "T1", "T2"), (-170.0, "T3", "T3")])
 
+    def test_observe_refreshes_details_but_keeps_one_row(self):
+        key = {"game_id": 7, "model": "m2"}
+        value = {"p_home": 0.6, "p_home_reg": None, "p_away_reg": None, "p_ot": 0.2,
+                 "lam_home": None, "lam_away": None}
+        self.assertTrue(db.observe(self.conn, "predictions", key, value, {"inputs": "gtd: Star"}, "T1"))
+        # same %, new explanation: the row's inputs follow, no new row
+        self.assertFalse(db.observe(self.conn, "predictions", key, value, {"inputs": "settled"}, "T2",
+                                    refresh=("inputs",)))
+        # not asked to refresh: the inputs stay as first saved
+        self.assertFalse(db.observe(self.conn, "predictions", key, value, {"inputs": "ignored"}, "T3"))
+        rows = self.conn.execute("SELECT inputs, first_seen, last_seen FROM predictions").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("settled", "T1", "T3")])
+
     def test_observe_matches_null_keys(self):
         key = {"game_date": "2026-12-14", "team": "SJS"}
         self.assertTrue(db.observe(self.conn, "goalie_reports", key,

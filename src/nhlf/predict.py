@@ -163,7 +163,7 @@ def save(conn, now=None) -> str:
                 {"p_home": round(t["home"], 4), "p_home_reg": round(t["home_reg"], 4),
                  "p_away_reg": round(t["away_reg"], 4), "p_ot": round(t["ot"], 4),
                  "lam_home": round(t["lam_home"], 3), "lam_away": round(t["lam_away"], 3)},
-                {"inputs": json.dumps(g["inputs"]) if name == "m2" else None}, stamp)
+                {"inputs": json.dumps(g["inputs"]) if name == "m2" else None}, stamp, refresh=("inputs",))
         new += db.observe(
             conn, "predictions", {"game_id": g["game_id"], "model": "elo"},
             {"p_home": round(pred["elo"]["home"], 4)}, {"inputs": None}, stamp)
