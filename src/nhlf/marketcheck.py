@@ -12,9 +12,11 @@ season. Two pairs are compared:
 The blend (logit of the win chance: (1 - w) x market + w x model) has its weight chosen on
 2025-26 and is scored on 2026-27, and the other way round.
 """
+import json
 import math
+from dataclasses import replace
 
-from . import blindtest, config, model, util
+from . import backtest, blindtest, config, model, util
 
 EPS = 1e-9
 FIRST_DAY = "2025-10-01"
@@ -38,6 +40,20 @@ def blend(market: float, mine: float, w: float) -> float:
     return _sig((1 - w) * _logit(market) + w * _logit(mine))
 
 
+def season_settings(seasons) -> dict[int, tuple[str, dict]]:
+    """season -> (variant, changes): the settings re-tuning gave each season, from the seasons
+    before it (ROLLING.md, saved in season_pick["past"]); this season's pick otherwise."""
+    pick = json.loads(backtest.PARAMS_PATH.read_text()).get("season_pick") or {}
+    past = pick.get("past") or {}
+    out = {}
+    for s in seasons:
+        if str(s) in past:
+            out[s] = (past[str(s)]["variant"], past[str(s)]["changes"])
+        else:
+            out[s] = (pick.get("variant", "today's settings"), pick.get("changes", {}))
+    return out
+
+
 def rows(conn) -> list[dict]:
     """One row per finished regular-season game with a Kalshi price at puck drop."""
     games = model.load_games(conn)
@@ -45,7 +61,15 @@ def rows(conn) -> list[dict]:
     if not finished:
         return []
     last = max(g["game_date"] for g in finished)
-    preds = blindtest.predict_window(games, FIRST_DAY, last, lambda *_: None)
+    base = backtest.load_m2_params(with_pick=False)
+    settings = season_settings(sorted({g["season"] for g in finished}))
+    preds = []
+    for changes in {json.dumps(c, sort_keys=True) for _, c in settings.values()}:
+        wanted = {s for s, (_, c) in settings.items() if json.dumps(c, sort_keys=True) == changes}
+        got = blindtest.predict_window(games, FIRST_DAY, last, lambda *_: None,
+                                       m2_params=replace(base, **json.loads(changes)))
+        by_id = {g["game_id"]: g["season"] for g in finished}
+        preds += [p for p in got if by_id.get(p["game_id"]) in wanted]
     prices = {}
     for r in conn.execute("SELECT game_id, moment, p_home FROM market_prices WHERE source = 'kalshi'"):
         prices.setdefault(r["game_id"], {})[r["moment"]] = r["p_home"]
@@ -59,7 +83,8 @@ def rows(conn) -> list[dict]:
         out.append({"game_id": p["game_id"], "date": p["date"], "season": g["season"], "home": g["home"],
                     "away": g["away"], "hw": int(g["home_score"] > g["away_score"]),
                     "model": p["p_home"], "morning": p["morning"], "m1": p["m1"], "elo": p["elo"],
-                    "home_rate": p["home_rate"], "market": mk["close"], "market_6h": mk.get("6h")})
+                    "home_rate": p["home_rate"], "market": mk["close"], "market_6h": mk.get("6h"),
+                    "on_hour": util.parse_iso(g["start_utc"]).minute == 0})
     return out
 
 
@@ -96,8 +121,21 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
+def verdict(d: float, se: float) -> str:
+    if d > 2 * se:
+        return "the market is better"
+    if d < -2 * se:
+        return "the model is better"
+    if d > se:
+        return "the market is ahead, within the noise"
+    if d < -se:
+        return "the model is ahead, within the noise"
+    return "no clear difference"
+
+
 def report(rs: list[dict]) -> tuple[str, str]:
     seasons = sorted({r["season"] for r in rs})
+    settings = season_settings(seasons)
     n = len(rs)
     L = ["# The model vs. the market (Kalshi)", "",
          f"_Written by `python3 -I run.py kalshi` on {util.iso(util.utcnow())[:10]}._", "",
@@ -106,8 +144,10 @@ def report(rs: list[dict]) -> tuple[str, str]:
          "on every regular-season game since 2025–26 that has a Kalshi price, "
          f"{n} games.", "",
          "The model's numbers are blind and walk-forward: each day predicted before any of its results was "
-         "known, with this season's settings (tuned on 2016–21; the luck fade picked on earlier seasons, "
-         "ROLLING.md). The market price is the middle of the best bid and ask in the hour before the scheduled "
+         "known, with settings tuned on 2016–21 plus what re-tuning picked for each season from the seasons "
+         "before it (ROLLING.md): "
+         + "; ".join(f"{_season(s)}: {settings[s][0]}" for s in seasons)
+         + ". The market price is the middle of the best bid and ask in the hour before the scheduled "
          "start (\"6 h\": six hours before). Log loss: lower is better; a coin flip scores 0.693.", ""]
     L += ["## Head to head", "",
           "| Method | Season | Games | Picks right | Log loss | Brier |", "|---|---|---:|---:|---:|---:|"]
@@ -125,9 +165,14 @@ def report(rs: list[dict]) -> tuple[str, str]:
     d, se = paired(rs, "model", "market")
     six = [r for r in rs if r["market_6h"] is not None]
     d6, se6 = paired(six, "morning", "market_6h")
+    hour = [r for r in rs if r["on_hour"]]
+    dh, seh = paired(hour, "model", "market")
     L += ["", f"- **Puck drop:** the model's log loss minus the market's is **{d:+.4f} per game (± {se:.4f})** "
-          f"over {n} games ({'the market is better' if d > 2 * se else 'the model is better' if d < -2 * se else 'no clear difference'}).",
-          f"- **Morning vs. 6 h before:** {d6:+.4f} (± {se6:.4f}) over {len(six)} games.",
+          f"over {n} games ({verdict(d, se)}).",
+          f"- **Games starting on the hour only** (there the price is from the hour just before puck drop; "
+          f"for a :30 start it's 30–45 minutes earlier): {dh:+.4f} (± {seh:.4f}) over {len(hour)} games "
+          f"({verdict(dh, seh)}).",
+          f"- **Morning vs. 6 h before:** {d6:+.4f} (± {se6:.4f}) over {len(six)} games ({verdict(d6, se6)}).",
           "- For scale: the model's whole lead over Elo on the test seasons is about 0.004 per game.", ""]
 
     # disagreements
@@ -162,7 +207,13 @@ def report(rs: list[dict]) -> tuple[str, str]:
             L.append(f"| {_season(fit_s)} | {w:.2f} | {_season(test_s)} | {len(test)} | "
                      f"{score(test, 'blend')['ll']:.4f} | {score(test, 'market')['ll']:.4f} | {db_:+.4f} ± {sb_:.4f} |")
     w_all = best_weight(rs)
-    L += ["", f"Best weight on both seasons together (in-sample, for reference): w = {w_all:.2f}.", ""]
+    L += ["", f"Best weight on both seasons together (in-sample, for reference): w = {w_all:.2f}."]
+    if blend_res and all(w <= 0.1 for _, w, _, _, _ in blend_res):
+        L += ["", "Chosen on either season, the model's weight is close to zero: mixed with the market's "
+              "price, the model adds nothing the market doesn't already know. Its value is in explaining "
+              "a number (goalies, lineups, luck), not in beating the market. What the market did teach it: "
+              "a smaller home edge (ROLLING.md, \"Taught by the market\")."]
+    L += [""]
 
     # calibration
     L += ["## Calibration: when each said X%, how often did that team win?", "",
@@ -183,9 +234,11 @@ def report(rs: list[dict]) -> tuple[str, str]:
     L += ["", "## Caveats", "",
           "- The model's settings were tuned on 2016–21 and its menu of variants was written after looking at "
           "seasons that include these, so the model side is, if anything, flattered.",
-          "- The puck-drop model knows the actual lineups (from box scores); the market an hour before knows "
-          "confirmed starting goalies and usually the lineups too. The morning pair is the fairer test of what "
-          "each knows early.",
+          "- Neither pair knows exactly the same things. At puck drop the model knows who actually dressed "
+          "and started (from the box score); the market's price an hour before usually knows the starting "
+          "goalies but not always the scratches. In the morning pair the model uses each team's usual goalies "
+          "and last lineup, while the market six hours before often already knows the confirmed starters. "
+          "So the first pair leans the model's way and the second the market's.",
           "- Kalshi's mid price has no bookmaker margin to remove, but a thin book can sit a point or two off; "
           "games whose spread was wider than 10 cents are left out.",
           "- Two seasons is about 1,800 games: enough to see a gap of 0.005 per game, not 0.001.", ""]

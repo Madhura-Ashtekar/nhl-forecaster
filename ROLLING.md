@@ -17,9 +17,33 @@ Over 2021-22 to 2026-27 (7095 games), the picked variant changed log loss by **-
 | 2025-26 | luck fade 20 games, 0.1 | -0.0006 | 1312 |
 | 2026-27 (so far) | luck fade 20 games, 0.1 | -0.0011 | 535 |
 
-**In use for 2026-27:** luck fade 20 games, 0.1 (best over 2016-17 to 2025-26).
+**In use for 2026-27:** home ice 0.07 + luck fade, taught by the market (next section). Picked on results, it would be luck fade 20 games, 0.1 (best over 2016-17 to 2025-26).
 
 Caveat: the menu was written after earlier experiments had looked at the seasons since 2021-22 (the luck fade came from one), so this gain is an upper estimate. The fair check is the seasons still to come: this season after today, and next season.
+
+## Taught by the market
+
+Kalshi's closing prices exist from 2025-26 (`kalshi`, MARKET.md). A market price is a much less noisy target than a win or a loss, so for a season with market prices before it, the pick is the variant whose chances came closest to the market's (lowest cross-entropy; the menu above plus 8 combinations). Every variant's chances are still blind and walk-forward.
+
+| Variant | 2025-26 (1312 games) | 2026-27 (535 games) |
+|---|---|---|
+| home ice 0.07 + luck fade | 0.67659 | 0.67003 |
+| home ice 0.05 + luck fade | 0.67676 | 0.67008 |
+| on-ice impact 0.5 + luck fade | 0.67669 | 0.67020 |
+| goalie weight 1.0 + luck fade | 0.67662 | 0.67035 |
+| xG weight 0.5 | 0.67681 | 0.67025 |
+| home ice 0.07 | 0.67680 | 0.67029 |
+| luck fade 20 games, 0.1 | 0.67679 | 0.67037 |
+| luck fade 20 games, 0.05 | 0.67681 | 0.67043 |
+| today's settings | 0.67700 | 0.67063 |
+
+Cross-entropy against the market's price, the 8 closest variants and today's settings (the market against itself would score its own entropy, the floor).
+
+**Checked on 2026-27's results so far** (535 games): the market's pick (home ice 0.07 + luck fade) changed log loss by **-0.0010 per game (± 0.0008)** compared with the results rule's pick (luck fade 20 games, 0.1).
+
+Backwards in time, as a second check: taught on 2026-27's prices, the market picks home ice 0.07 + luck fade; on 2025-26's results that changes log loss by -0.0007 (± 0.0005) against that season's results pick (luck fade 20 games, 0.1), over 1312 games.
+
+Caveat: the extra variants were written after seeing that the model rated home teams higher than the market did on 2025-27, and the forward check is one part-season so far. Treat the gain as small and unproven until more of this season is in.
 
 ## Every variant, season by season
 

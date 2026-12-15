@@ -33,7 +33,11 @@ def cache_dir() -> Path:
     return config.HISTORY_DIR / "kalshi"
 
 
-def list_markets(historical: bool, log=print, **filters) -> list[dict]:
+# the scheduled job must never hold up a tick for long: short timeout, one retry
+QUICK = {"timeout": 10, "retries": 2}
+
+
+def list_markets(historical: bool, log=print, fetch_opts=None, **filters) -> list[dict]:
     """Markets in the NHL game series, from the historical or the regular endpoint.
     filters: Kalshi's own, such as status="open" or min_close_ts."""
     path = "/historical/markets" if historical else "/markets"
@@ -42,7 +46,7 @@ def list_markets(historical: bool, log=print, **filters) -> list[dict]:
         q = {"series_ticker": SERIES, "limit": 1000, **filters}
         if cursor:
             q["cursor"] = cursor
-        page = json.loads(http.fetch(f"{API}{path}?{urlencode(q)}"))
+        page = json.loads(http.fetch(f"{API}{path}?{urlencode(q)}", **(fetch_opts or {})))
         out += page.get("markets") or []
         cursor = page.get("cursor")
         if not cursor or not page.get("markets"):
@@ -90,9 +94,9 @@ def _candle_path(ticker: str) -> Path:
     return cache_dir() / "candles" / f"{ticker}.json.gz"
 
 
-def candles(market: dict, start_utc: str, historical: bool) -> list[dict]:
+def candles(market: dict, start_utc: str, historical: bool, fetch_opts=None) -> list[dict]:
     """Hourly candles for one market from 13 hours before the scheduled start to the start.
-    Cached once the market has settled."""
+    Cached once the market has settled (and the answer wasn't empty)."""
     path = _candle_path(market["ticker"])
     if path.exists():
         return json.loads(gzip.decompress(path.read_bytes()))
@@ -101,9 +105,9 @@ def candles(market: dict, start_utc: str, historical: bool) -> list[dict]:
          "period_interval": 60}
     url = (f"{API}/historical/markets/{market['ticker']}/candlesticks?{urlencode(q)}" if historical
            else f"{API}/series/{SERIES}/markets/{market['ticker']}/candlesticks?{urlencode(q)}")
-    body = http.fetch(url)
+    body = http.fetch(url, **(fetch_opts or {}))
     got = json.loads(body).get("candlesticks") or []
-    if market.get("status") in ("finalized", "settled"):
+    if got and market.get("status") in ("finalized", "settled"):
         util.write_atomic(path, gzip.compress(json.dumps(got).encode()))
     return got
 
@@ -115,6 +119,16 @@ def _num(x) -> float | None:
         return None
 
 
+def _field(d: dict | None, name: str):
+    """A candle field: the historical endpoint says "close", the regular one "close_dollars"
+    (and "volume" / "volume_fp")."""
+    d = d or {}
+    for key in (name, f"{name}_dollars", f"{name}_fp"):
+        if d.get(key) is not None:
+            return d[key]
+    return None
+
+
 def price_at(cs: list[dict], at: datetime) -> dict | None:
     """The market's price at a moment: the middle of the best bid and ask in the last candle
     that ended by then. None if that book was empty or the spread wider than 10 cents."""
@@ -123,17 +137,18 @@ def price_at(cs: list[dict], at: datetime) -> dict | None:
     if not done:
         return None
     c = max(done, key=lambda c: c["end_period_ts"])
-    bid, ask = _num((c.get("yes_bid") or {}).get("close")), _num((c.get("yes_ask") or {}).get("close"))
-    if bid is None or ask is None or bid <= 0 or ask >= 1 or ask < bid or ask - bid > 0.10:
+    bid, ask = _num(_field(c.get("yes_bid"), "close")), _num(_field(c.get("yes_ask"), "close"))
+    if bid is None or ask is None or bid <= 0 or ask >= 1 or ask < bid or round(ask - bid, 4) > 0.10:
         return None
     return {"at_utc": util.iso(datetime.fromtimestamp(c["end_period_ts"], timezone.utc)),
             "mid": (bid + ask) / 2, "bid": bid, "ask": ask,
-            "last": _num((c.get("price") or {}).get("close")), "volume": _num(c.get("volume"))}
+            "last": _num(_field(c.get("price"), "close")), "volume": _num(_field(c, "volume"))}
 
 
-def _save_close(conn, g: dict, m: dict, historical: bool) -> bool:
-    """Store a finished game's prices at puck drop and 6 h before. True if it had a close."""
-    cs = candles(m, g["start_utc"], historical)
+def _save_close(conn, g: dict, m: dict, historical: bool, fetch_opts=None) -> bool:
+    """Store a finished game's prices at puck drop and 6 h before, and commit (so the write
+    lock is never held during a download). True if it had a close."""
+    cs = candles(m, g["start_utc"], historical, fetch_opts)
     start = util.parse_iso(g["start_utc"])
     got = False
     for label, hours in MOMENTS.items():
@@ -146,13 +161,14 @@ def _save_close(conn, g: dict, m: dict, historical: bool) -> bool:
             (g["game_id"], label, m["ticker"], p["at_utc"], p["mid"], p["bid"], p["ask"], p["last"],
              p["volume"], util.iso(util.utcnow())))
         got |= label == "close"
+    conn.commit()
     return got
 
 
 def quote(m: dict) -> dict | None:
     """A market's price now: the middle of its best bid and ask (None if thin or empty)."""
     bid, ask = _num(m.get("yes_bid_dollars")), _num(m.get("yes_ask_dollars"))
-    if bid is None or ask is None or bid <= 0 or ask >= 1 or ask < bid or ask - bid > 0.10:
+    if bid is None or ask is None or bid <= 0 or ask >= 1 or ask < bid or round(ask - bid, 4) > 0.10:
         return None
     return {"p_home": round((bid + ask) / 2, 3), "bid": bid, "ask": ask}
 
@@ -169,7 +185,8 @@ def snapshot(conn, now: datetime) -> str:
                 and util.parse_iso(g["start_utc"]) > now]
     quoted = 0
     if upcoming:
-        for g, e in match(events(list_markets(False, lambda *_: None, status="open")), upcoming):
+        open_now = list_markets(False, lambda *_: None, QUICK, status="open")
+        for g, e in match(events(open_now), upcoming):
             m = e["markets"][g["home"]]
             q = quote(m)
             if q is None:
@@ -177,17 +194,23 @@ def snapshot(conn, now: datetime) -> str:
             quoted += db.observe(conn, "market_quotes", {"game_id": g["game_id"], "source": "kalshi"},
                                  {"p_home": q["p_home"]}, {"bid": q["bid"], "ask": q["ask"], "ticker": m["ticker"]},
                                  util.iso(now))
+        conn.commit()
     need = [g for g in games if g["state"] in ("OFF", "FINAL") and g["home_score"] is not None
             and not g["has_close"]]
-    closed = 0
+    closed, failed = 0, 0
     if need:
-        done = list_markets(False, lambda *_: None, min_close_ts=int((now - timedelta(days=4)).timestamp()))
+        done = list_markets(False, lambda *_: None, QUICK,
+                            min_close_ts=int((now - timedelta(days=4)).timestamp()))
         for g, e in match(events(done), need):
             m = e["markets"][g["home"]]
-            if m.get("status") in ("finalized", "settled"):
-                closed += _save_close(conn, g, m, historical=False)
-    conn.commit()
-    return f"{len(upcoming)} upcoming games, {quoted} new prices; {closed} closing prices saved"
+            if m.get("status") not in ("finalized", "settled"):
+                continue
+            try:
+                closed += _save_close(conn, g, m, False, QUICK)
+            except http.FetchError:
+                failed += 1
+    return (f"{len(upcoming)} upcoming games, {quoted} new prices; {closed} closing prices saved"
+            + (f" ({failed} failed, tried again next run)" if failed else ""))
 
 
 def save_prices(conn, log=print) -> dict:
@@ -213,7 +236,6 @@ def save_prices(conn, log=print) -> dict:
                 continue
             stats["cached" if cached else "fetched"] += 1
             if (k + 1) % 200 == 0:
-                conn.commit()
                 log(f"kalshi: {k + 1} of {len(pairs)} {'historical' if historical else 'current'} games")
         conn.commit()
     return stats

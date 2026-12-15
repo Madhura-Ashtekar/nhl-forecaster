@@ -24,7 +24,15 @@ Report card's verdicts need a few months of saved predictions.
   so each season the app
   keeps the variant of its settings that did best on all earlier seasons. Scored only on
   seasons after each pick, that beats fixed settings by 0.0006 log loss per game (± 0.0002)
-  over 2021‑22 → 2026‑27. This season's pick is the **luck fade**.
+  over 2021‑22 → 2026‑27. From 2026‑27 the pick is taught by the market instead: the
+  variant whose chances came closest to Kalshi's prices on the seasons before (a far less
+  noisy target than wins and losses). This season's pick is the **luck fade with a smaller
+  home edge** (0.07 instead of 0.09); checked on 2026‑27's results so far it's 0.0010 per
+  game better (± 0.0008) than the results rule's pick.
+- How does it compare with the market? [MARKET.md](MARKET.md): on 1,847 games since
+  2025‑26, Kalshi's price an hour before puck drop beats the model by 0.0034 log loss per
+  game (± 0.0020), and blending the two adds nothing to the market. That's the honest
+  ceiling: the model is about 70% of the way from Elo to the market.
 - Predictions are saved before every game, so they can be checked honestly later.
 - The live chance: [LIVE_BACKTEST.md](LIVE_BACKTEST.md). On every minute of 6,560 test
   games its log loss is 0.4921 (score and time alone: 0.5079), it's calibrated within 1.7
@@ -38,8 +46,8 @@ Report card's verdicts need a few months of saved predictions.
 - Blind test: [BLIND_TEST.md](BLIND_TEST.md) predicts the last few days' games with their
   results hidden, locks the predictions in a file, proves nothing leaked (made-up results
   leave every prediction identical), then scores them. It's a leak check first: a couple
-  of weeks of games is too few to measure skill. 30 Nov–14 Dec 2026: 72 of 106 right with
-  63.9 expected, log loss 0.6257 (Elo 0.6460, home team always 0.6975).
+  of weeks of games is too few to measure skill. 30 Nov–14 Dec 2026: 71 of 106 right with
+  63.6 expected, log loss 0.6240 (Elo 0.6460, home team always 0.6975).
 
 **Not in this repository:** the database and downloaded data (`data/`), logs, and the
 saved pages the parser tests use. `python3 -I run.py init` and `backfill` rebuild the data;
@@ -124,7 +132,9 @@ hands back when the code changes, so edits take effect within about two minutes.
   15 Dec the model's "usual" has a long memory, so a regular out for weeks (MacKinnon
   since 12 Nov) still counts as missing; the app's "vs. usual" lines, the Missing list and
   the trust flags still mean the last 20 games or so.
-- **Luck fade** (this season's pick, ROLLING.md): the ratings learn mostly from goals,
+- **Home edge** 0.09 in scoring rate (tuned on 2016–21); this season 0.07, the market's
+  pick (ROLLING.md): home teams have won less often lately, and the market saw it first.
+- **Luck fade** (part of this season's pick, ROLLING.md): the ratings learn mostly from goals,
   which carry finishing talent but also bounces. When predicting, the model takes back a
   tenth of each team's goals above (or below) expected over its last 20 games. The card
   says so when it moves a team by a point or more ("Recent luck").

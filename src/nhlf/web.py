@@ -62,17 +62,29 @@ def market(conn, game_id: int, start_utc: str | None) -> dict | None:
             "away_price": prices["away"][0], "partner": prices["home"][1]}
 
 
-def kalshi_price(conn, game_id: int, start_utc: str | None) -> float | None:
-    """Kalshi's home-win price: the last one saved before puck drop (the middle of its bid and
-    ask), else the closing price read back after the game."""
+QUOTE_FRESH_HOURS = 3  # an older live price (the Mac slept, the job failed) isn't shown
+
+
+def kalshi_price(conn, game_id: int, start_utc: str | None, now: datetime | None = None) -> float | None:
+    """Kalshi's home-win price: the closing price (the hour before the start) once it's been
+    read back after the game; before that, the latest live price (the middle of its bid and
+    ask) saved before puck drop, if it was still current within the last few hours."""
+    r = conn.execute("SELECT p_home FROM market_prices WHERE game_id = ? AND source = 'kalshi' "
+                     "AND moment = 'close'", (game_id,)).fetchone()
+    if r is not None:
+        return r["p_home"]
     r = conn.execute(
-        """SELECT p_home FROM market_quotes WHERE game_id = ? AND source = 'kalshi'
+        """SELECT p_home, last_seen FROM market_quotes WHERE game_id = ? AND source = 'kalshi'
              AND (? IS NULL OR first_seen < ?) ORDER BY id DESC LIMIT 1""",
         (game_id, start_utc, start_utc)).fetchone()
     if r is None:
-        r = conn.execute("SELECT p_home FROM market_prices WHERE game_id = ? AND source = 'kalshi' "
-                         "AND moment = 'close'", (game_id,)).fetchone()
-    return r["p_home"] if r else None
+        return None
+    upto = now or util.utcnow()
+    if start_utc:
+        upto = min(upto, util.parse_iso(start_utc))
+    if util.parse_iso(r["last_seen"]) < upto - timedelta(hours=QUOTE_FRESH_HOURS):
+        return None
+    return r["p_home"]
 
 
 def goalies(conn, game_id: int) -> dict[str, dict]:

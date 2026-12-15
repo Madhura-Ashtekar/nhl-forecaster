@@ -2,11 +2,14 @@
 
 Run with: python3 -I run.py selftest
 """
+import json
 import math
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 
-from nhlf import db, marketcheck
+from nhlf import backtest, db, marketcheck, rolling
 from nhlf.sources import kalshi
 
 
@@ -40,7 +43,7 @@ class KalshiParsingTests(unittest.TestCase):
                   "start_utc": "2026-12-14T03:00:00Z"},
                  {"game_id": 3, "game_date": "2026-12-14", "home": "SJS", "away": "VAN", "game_type": 1,
                   "start_utc": "2026-12-15T03:00:00Z"}]  # preseason: never matched
-        pairs = kalshi.match(evs, games[1:] + games[:1])
+        pairs = kalshi.match(evs, games)  # the preseason game comes last: it must not win the key
         self.assertEqual([g["game_id"] for g, _ in pairs], [1])
 
     def test_price_at_uses_last_finished_candle_and_skips_thin_books(self):
@@ -56,6 +59,14 @@ class KalshiParsingTests(unittest.TestCase):
         self.assertIsNone(kalshi.price_at(empty, datetime.fromtimestamp(start, timezone.utc)))
         missing = [candle(start - 3600, None, .5)]
         self.assertIsNone(kalshi.price_at(missing, datetime.fromtimestamp(start, timezone.utc)))
+
+    def test_price_at_reads_the_regular_endpoints_field_names(self):
+        start = datetime(2026, 12, 15, 3, tzinfo=timezone.utc).timestamp()
+        cs = [{"end_period_ts": start - 3600, "yes_bid": {"close_dollars": "0.6300"},
+               "yes_ask": {"close_dollars": "0.6400"}, "price": {"close_dollars": "0.6400"}, "volume_fp": "301.5"}]
+        p = kalshi.price_at(cs, datetime.fromtimestamp(start, timezone.utc))
+        self.assertAlmostEqual(p["mid"], .635)
+        self.assertEqual((p["last"], p["volume"]), (.64, 301.5))
 
     def test_price_table_exists(self):
         conn = db.connect(":memory:")
@@ -77,10 +88,20 @@ class LiveQuoteTests(unittest.TestCase):
         conn = db.connect(":memory:")
         for when, p in (("2026-12-15T20:00:00Z", .60), ("2026-12-15T23:30:00Z", .62), ("2026-12-16T00:30:00Z", .90)):
             db.observe(conn, "market_quotes", {"game_id": 7, "source": "kalshi"}, {"p_home": p}, {}, when)
-        self.assertEqual(web.kalshi_price(conn, 7, "2026-12-16T00:00:00Z"), .62)
-        self.assertIsNone(web.kalshi_price(conn, 8, "2026-12-16T00:00:00Z"))
+        later = datetime(2026, 12, 16, 1, tzinfo=timezone.utc)
+        self.assertEqual(web.kalshi_price(conn, 7, "2026-12-16T00:00:00Z", later), .62)
+        self.assertIsNone(web.kalshi_price(conn, 8, "2026-12-16T00:00:00Z", later))
+        # once the closing price is read back, it wins over the last live price
+        db.observe(conn, "market_quotes", {"game_id": 8, "source": "kalshi"}, {"p_home": .7}, {},
+                   "2026-12-15T23:00:00Z")
         conn.execute("INSERT INTO market_prices (game_id, source, moment, p_home) VALUES (8, 'kalshi', 'close', .4)")
-        self.assertEqual(web.kalshi_price(conn, 8, "2026-12-16T00:00:00Z"), .4)
+        self.assertEqual(web.kalshi_price(conn, 8, "2026-12-16T00:00:00Z", later), .4)
+        # a live price last seen hours ago (the Mac slept) isn't shown
+        db.observe(conn, "market_quotes", {"game_id": 9, "source": "kalshi"}, {"p_home": .55}, {},
+                   "2026-12-15T18:00:00Z")
+        self.assertIsNone(web.kalshi_price(conn, 9, "2026-12-16T02:00:00Z", later))
+        self.assertEqual(web.kalshi_price(conn, 9, "2026-12-16T02:00:00Z",
+                                          datetime(2026, 12, 15, 19, tzinfo=timezone.utc)), .55)
 
 
 class BlendTests(unittest.TestCase):
@@ -103,6 +124,44 @@ class BlendTests(unittest.TestCase):
         d, se = marketcheck.paired(rs, "a", "b")
         self.assertAlmostEqual(d, -math.log(.6) + math.log(.5))
         self.assertAlmostEqual(se, 0)
+
+
+class MarketTaughtPickTests(unittest.TestCase):
+    def rows(self):
+        # two seasons; variant "close" always sits on the market's price, BASE is 10 points off
+        out = []
+        for s, n in ((20252026, 600), (20262027, 100)):
+            for i in range(n):
+                q = .4 + .2 * (i % 2)
+                out.append({"game_id": s * 10000 + i, "season": s, "hw": i % 2,
+                            rolling.BASE: q + .1, "close": q})
+        return out, {r["game_id"]: (.4 + .2 * (r["game_id"] % 2)) for r in out}
+
+    def test_picks_the_variant_closest_to_the_market_on_earlier_seasons(self):
+        rows, prices = self.rows()
+        ms = rolling.market_scores(rows, prices, [rolling.BASE, "close"])
+        self.assertEqual(ms[(20252026, rolling.BASE)][1], 600)
+        self.assertIsNone(rolling.market_pick(ms, [rolling.BASE, "close"], 20252026))  # nothing before it
+        self.assertEqual(rolling.market_pick(ms, [rolling.BASE, "close"], 20262027), "close")
+        # 2026-27 has too few priced games to teach 2027-28 on its own, but 2025-26 still counts
+        self.assertEqual(rolling.market_pick(ms, [rolling.BASE, "close"], 20272028), "close")
+        small = {k: v for k, v in ms.items() if k[0] == 20262027}
+        self.assertIsNone(rolling.market_pick(small, [rolling.BASE, "close"], 20272028))
+
+    def test_each_past_season_gets_its_own_settings(self):
+        saved = backtest.PARAMS_PATH
+        with tempfile.TemporaryDirectory() as d:
+            backtest.PARAMS_PATH = Path(d) / "p.json"
+            try:
+                backtest.PARAMS_PATH.write_text(json.dumps({"season_pick": {
+                    "season": 20262027, "variant": "home 0.07", "changes": {"home": 0.07},
+                    "past": {"20252026": {"variant": "luck", "changes": {"luck_c": 0.1}}}}}))
+                got = marketcheck.season_settings([20252026, 20262027, 20272028])
+                self.assertEqual(got[20252026], ("luck", {"luck_c": 0.1}))
+                self.assertEqual(got[20262027], ("home 0.07", {"home": 0.07}))
+                self.assertEqual(got[20272028], ("home 0.07", {"home": 0.07}))
+            finally:
+                backtest.PARAMS_PATH = saved
 
 
 if __name__ == "__main__":
