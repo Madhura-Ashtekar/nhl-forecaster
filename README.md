@@ -14,9 +14,9 @@ Report card's verdicts need a few months of saved predictions.
 - Open the app: http://localhost:8765 on this Mac, or `http://<this Mac's name>.local:8765`
   on a phone on the home Wi‑Fi (`install-web` prints the exact addresses). It runs in the
   background; `serve` runs it by hand instead.
-- How good is it? [BACKTEST.md](BACKTEST.md): on 2021‑22 → 2025‑26, M2 picked 60.0% of
-  winners (M1 59.6%, Elo 58.8%, "home team always" 53.7%), and its log loss beats M1's by
-  0.0017 per game (± 0.0006). Its percentages are calibrated within a few points.
+- How good is it? [BACKTEST.md](BACKTEST.md): on 2021‑22 → 2025‑26, M2's log loss beats
+  M1's by 0.0025 per game (± 0.0008); both picked 59.6% of winners (Elo 58.8%, "home team
+  always" 53.7%). Its percentages are calibrated within a few points.
 - Predictions are saved before every game, so they can be checked honestly later.
 - The live chance: [LIVE_BACKTEST.md](LIVE_BACKTEST.md). On every minute of 6,560 test
   games its log loss is 0.4921 (score and time alone: 0.5079), it's calibrated within 1.7
@@ -103,7 +103,10 @@ hands back when the code changes, so edits take effect within about two minutes.
   the trust score shows "if X starts" alternatives.
 - **Lineups and injuries**: Daily Faceoff's projected lineup vs. the team's usual 18
   skaters. Each skater has a value from the two seasons before this one (5‑on‑5 ice time
-  and on‑ice vs. off‑ice expected goals). Missing a top player costs a few points.
+  and on‑ice vs. off‑ice expected goals). Missing a top player costs a few points. Since
+  15 Dec the model's "usual" has a long memory, so a regular out for weeks (MacKinnon
+  since 12 Nov) still counts as missing; the app's "vs. usual" lines, the Missing list and
+  the trust flags still mean the last 20 games or so.
 - Ratings → expected goals for each side → chances of a regulation win, overtime, and
   the final win % (overtime and shootouts included). Who wins a game that reaches
   overtime is fitted on past overtimes only: close to a coin flip, leaning a little to the

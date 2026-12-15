@@ -187,6 +187,54 @@ class LineupTests(unittest.TestCase):
         self.assertEqual([x["name"] for x in missing], ["Star Player"])
         self.assertLess(m.lineup_effects(g)["home"], -0.01)
 
+    def test_goalie_effect_leaves_out_the_lineup(self):
+        # the star is out and nothing is known about the goalies: the lineup moves the %,
+        # the goalie line must not repeat it (before 15 Dec it showed the lineup's effect too)
+        m, g, _ = self._predict(["Fill In"] + [f"Player {i}" for i in range(2, 19)])
+        self.assertLess(m.lineup_effects(g)["home"], -0.01)
+        self.assertAlmostEqual(m.goalie_effects(g)["home"], 0.0, places=9)
+
+    def test_long_memory_still_counts_a_regular_out_for_weeks(self):
+        # 40 games with the star, then 15 without him (a fill-in in his place)
+        recs = self.records[20262027]
+        star = [(pid, recs[pid]["name"], "F") for pid in range(1, 19)]
+        without = [(50, "Fill In", "F")] + star[1:]
+        history = []
+        for i in range(55):
+            day = date(2026, 10, 1).toordinal() + i
+            g = game(300 + i, date.fromordinal(day).isoformat(), "SEA", "SJS", 3, 3, 3.0, 3.0)
+            g["lineups"] = {"home": star if i < 40 else without, "away": [(200 + pid, None, "F") for pid in range(18)]}
+            history.append(g)
+        out = {}
+        for usage in (0.95, 0.998):
+            g = game(999, "2026-12-01", "SEA", "SJS")
+            # Player 2, a regular all along, is out tonight too (a call-up in his place)
+            g["lineups"] = {"home": [(None, n if n != "Player 2" else "Nobody Known", "F") for _, n, _ in without]}
+            m = model.M2Model(replace(self.params, l_usage=usage), self.records)
+            list(model.walk(history + [g], [m]))
+            out[usage] = {"model": m.lineup_delta("SEA", m.tonight_skaters(g, "home")),
+                          "shown": m.lineup_effects(g)["home"],
+                          "missing": [x["name"] for x in m.missing(g, "home")]}
+        # the model (values vs. an average skater, goals a game: star +0.15, fill-in -0.03,
+        # Player 2's stand-in -0.02): with the long memory the star still makes up most of
+        # the usual lineup (tonight -0.15 vs. it); with the short one the fill-in has
+        # mostly become usual (-0.10)
+        self.assertLess(out[0.998]["model"], -0.13)
+        self.assertGreater(out[0.95]["model"], -0.11)
+        # the app: the lineup line and the Missing list are measured against the recent
+        # regulars whatever l_usage is (Player 2 is listed; the star, out for 15 games, is no
+        # longer a regular)
+        self.assertAlmostEqual(out[0.998]["shown"], out[0.95]["shown"], delta=0.002)
+        self.assertEqual(out[0.998]["missing"], ["Player 2"])
+        self.assertEqual(out[0.95]["missing"], ["Player 2"])
+
+    def test_no_lineup_means_the_recent_regulars(self):
+        m, g, _ = self._predict(None)
+        self.assertIsNotNone(m.recent_strength("SEA"))
+        self.assertIsNotNone(m.usual_strength("SEA"))
+        self.assertAlmostEqual(m.lineup_delta("SEA", None), m.recent_strength("SEA") - m.usual_strength("SEA"))
+        self.assertEqual(m.lineup_effects(g)["home"], 0.0)
+
     def test_call_up_counts_as_no_record(self):
         m, g, _ = self._predict(["Nobody Known"] + [f"Player {i}" for i in range(2, 19)])
         self.assertIsNone(m.tonight_skaters(g, "home")[0])
