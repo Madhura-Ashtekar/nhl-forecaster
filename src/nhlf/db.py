@@ -238,15 +238,20 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
-def observe(conn, table: str, key: dict, value: dict, extra: dict, now: str) -> bool:
+def observe(conn, table: str, key: dict, value: dict, extra: dict, now: str, refresh=()) -> bool:
     """Record an observation. Inserts a row if `value` differs from the latest row for `key`,
-    otherwise just moves last_seen forward. Returns True when a new row was inserted."""
+    otherwise just moves last_seen forward. The `extra` columns named in `refresh` are
+    brought up to date on that row too: details that explain the value but aren't part of
+    it (a prediction's inputs: a game-time decision settled, say, without moving the %).
+    Returns True when a new row was inserted."""
     where = " AND ".join(f"{k} IS ?" for k in key)
     row = conn.execute(
         f"SELECT id, {', '.join(value)} FROM {table} WHERE {where} ORDER BY id DESC LIMIT 1",
         list(key.values())).fetchone()
     if row is not None and all(row[k] == v for k, v in value.items()):
-        conn.execute(f"UPDATE {table} SET last_seen = ? WHERE id = ?", (now, row["id"]))
+        sets = ", ".join(["last_seen = ?"] + [f"{c} = ?" for c in refresh])
+        conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?",
+                     (now, *(extra[c] for c in refresh), row["id"]))
         return False
     cols = {**key, **value, **extra, "first_seen": now, "last_seen": now}
     conn.execute(
