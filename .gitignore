@@ -1,0 +1,9 @@
+data/
+logs/
+__pycache__/
+*.part
+.DS_Store
+.claude/
+*.sqlite*
+# Saved pages from other sites, used by the parser tests; not published
+tests/fixtures/
