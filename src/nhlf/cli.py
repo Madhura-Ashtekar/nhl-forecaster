@@ -252,6 +252,10 @@ def main(argv=None) -> int:
                                           "TRUST_BACKTEST.md")
     sub.add_parser("backtest-season", help="test the season and playoff odds on past seasons and write "
                                            "SEASON_BACKTEST.md")
+    bl = sub.add_parser("blind-test", help="predict recent games without their results, prove nothing "
+                                           "leaked, then score them (BLIND_TEST.md)")
+    bl.add_argument("--days", type=int, default=5, help="how many days back (default 5)")
+    bl.add_argument("--last", default=None, help="last day, e.g. 2026-12-14 (default: the latest finished day)")
     h = sub.add_parser("season-history", help="replay this season's odds for past dates (for the charts)")
     h.add_argument("--first", default=None, help="first date, e.g. 2026-10-15 (default: 15 Oct)")
     h.add_argument("--last", default=None, help="last date (default: yesterday)")
@@ -292,6 +296,13 @@ def main(argv=None) -> int:
             if x["n"]:
                 print(f"{x['level']}: {x['n']} games, moved {100 * x['move']:.1f} pts, inside range "
                       f"{100 * x['inside']:.1f}%, calibration gap {100 * x['cal_puck']:.1f} (luck {100 * x['luck']:.1f})")
+    elif args.cmd == "blind-test":
+        from . import blindtest
+        out = blindtest.run(db.connect(), args.days, args.last)
+        print(f"{out['first']} to {out['last']}: {out['right']} of {out['n']} right (expected "
+              f"{out['expected']:.1f}), log loss {out['ll']:.4f}; leak checks "
+              f"{'passed' if out['leak_passed'] else 'FAILED'}. Details in BLIND_TEST.md")
+        return 0 if out["leak_passed"] else 1
     elif args.cmd == "backtest-season":
         return cmd_backtest_season(args)
     elif args.cmd == "season-history":
