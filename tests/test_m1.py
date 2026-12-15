@@ -67,10 +67,66 @@ class TeamModelTests(unittest.TestCase):
         p_blow = [p["team_v1"]["home"] for g, p in blowout if g["game_id"] == 3][0]
         self.assertEqual(p_quiet, p_blow)
 
+    def test_luck_fade(self):
+        """SEA scores 3 goals a game on 2 expected: with the luck fade on, SEA's next game
+        expects fewer SEA goals, but the learned ratings are exactly the same as without it."""
+        history = [game(i, f"2026-10-{i:02d}", "SEA" if i % 2 else "SJS", "SJS" if i % 2 else "SEA",
+                        3 if i % 2 else 2, 2 if i % 2 else 3, 2.0, 2.0) for i in range(1, 11)]
+        nxt = game(99, "2026-10-20", "SEA", "VAN")
+        off = model.TeamModel(model.TeamParams(k=0.02))
+        on = model.TeamModel(model.TeamParams(k=0.02, luck_games=20, luck_c=0.2))
+        list(model.walk(history, [off, on]))
+        for a, b in ((off.att, on.att), (off.dfn, on.dfn)):
+            for t in a:
+                self.assertAlmostEqual(a[t], b[t], places=12)
+        self.assertAlmostEqual(on.recent_luck("SEA")[0], 1.0)   # 3 goals on 2.0 xG, every game
+        self.assertAlmostEqual(on.recent_luck("SEA")[1], 0.0)
+        self.assertLess(on.rates(nxt)[0], off.rates(nxt)[0])
+        self.assertEqual(on.rates(nxt)[1], off.rates(nxt)[1])  # VAN has no history
+        eff = on.luck_effects(nxt)
+        self.assertLess(eff["home"], 0)
+        self.assertEqual(eff["away"], 0.0)
+        self.assertEqual(off.luck_effects(nxt), {"home": 0.0, "away": 0.0})
+
     def test_upcoming_games_teach_nothing(self):
         tm = model.TeamModel()
         list(model.walk([game(1, "2026-12-20", "SEA", "SJS")], [tm, model.Elo()]))
         self.assertEqual(tm.att["SEA"], 0.0)
+
+
+class PostponedAndMissedGamesTests(unittest.TestCase):
+    def test_postponed_game_state(self):
+        g = {"id": 1, "season": 20262027, "gameType": 2, "gameDate": "2026-12-20", "gameState": "FUT",
+             "gameScheduleState": "PPD", "awayTeam": {"abbrev": "SEA"}, "homeTeam": {"abbrev": "SJS"}}
+        self.assertEqual(nhl.parse_score_games({"games": [g]})[0]["state"], "PPD")
+        self.assertEqual(nhl.parse_score_games({"games": [dict(g, gameScheduleState="OK")]})[0]["state"], "FUT")
+
+    def test_postponed_game_is_no_back_to_back(self):
+        conn = db.connect(":memory:")
+        db.upsert_games(conn, [
+            {"game_id": 1, "season": 20262027, "game_type": 2, "game_date": "2026-12-20", "start_utc": "2026-12-21T03:00:00Z",
+             "away": "SEA", "home": "SJS", "state": "PPD", "away_score": None, "home_score": None, "period": None,
+             "clock": None, "last_period_type": None},
+            {"game_id": 2, "season": 20262027, "game_type": 2, "game_date": "2026-12-21", "start_utc": "2026-12-22T03:00:00Z",
+             "away": "SEA", "home": "VAN", "state": "FUT", "away_score": None, "home_score": None, "period": None,
+             "clock": None, "last_period_type": None}], "2026-12-01T00:00:00Z")
+        g = [g for g in model.load_games(conn) if g["game_id"] == 2][0]
+        conn.close()
+        self.assertEqual(g["away_b2b"], 0)
+
+    def test_missed_days_are_read_again(self):
+        from nhlf import jobs
+        conn = db.connect(":memory:")
+        def row(gid, day, state):
+            return {"game_id": gid, "season": 20262027, "game_type": 2, "game_date": day, "start_utc": f"{day}T23:00:00Z",
+                    "away": "SEA", "home": "SJS", "state": state, "away_score": None, "home_score": None,
+                    "period": None, "clock": None, "last_period_type": None}
+        db.upsert_games(conn, [row(1, "2026-12-10", "FUT"), row(2, "2026-12-11", "OFF"), row(3, "2026-12-12", "LIVE"),
+                               row(4, "2026-12-13", "PPD"), row(5, "2026-12-14", "FUT"), row(6, "2026-11-01", "FUT")],
+                        "2026-12-01T00:00:00Z")
+        days = jobs.stale_days(conn, date(2026, 12, 15))
+        conn.close()
+        self.assertEqual(days, ["2026-12-10", "2026-12-12"])   # not yesterday (read anyway), not 6 weeks back
 
 
 class LoadGamesTests(unittest.TestCase):

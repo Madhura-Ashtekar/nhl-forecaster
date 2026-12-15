@@ -22,8 +22,16 @@ def _text(v):
     return v.get("default") if isinstance(v, dict) else v
 
 
+# The NHL leaves gameState alone ("FUT") when a game is postponed, suspended or cancelled
+# and says so in gameScheduleState instead; the app keeps one state per game.
+OFF_SCHEDULE = ("PPD", "SUSP", "CNCL")
+
+
 def _game_row(g: dict, game_date: str | None) -> dict:
     away, home = g.get("awayTeam") or {}, g.get("homeTeam") or {}
+    state = g.get("gameState")
+    if g.get("gameScheduleState") in OFF_SCHEDULE and state not in ("OFF", "FINAL"):
+        state = g["gameScheduleState"]
     clock = g.get("clock") or {}
     period = (g.get("periodDescriptor") or {}).get("number") or g.get("period")
     return {
@@ -34,7 +42,7 @@ def _game_row(g: dict, game_date: str | None) -> dict:
         "start_utc": g.get("startTimeUTC"),
         "away": away.get("abbrev"),
         "home": home.get("abbrev"),
-        "state": g.get("gameState"),
+        "state": state,
         "away_score": away.get("score"),
         "home_score": home.get("score"),
         "period": period,

@@ -62,11 +62,29 @@ def refresh_teams(ctx: Context) -> str:
     return f"{len(standings)} teams mapped"
 
 
+STALE_DAYS_BACK = 14   # how far back to look for games that never got their final result
+STALE_DAYS_PER_RUN = 3
+
+
+def stale_days(conn, today) -> list[str]:
+    """Earlier days (before yesterday) with games that never got marked finished, e.g.
+    because the Mac slept through them. Oldest first, a few per run."""
+    rows = conn.execute(
+        """SELECT DISTINCT game_date FROM games
+           WHERE game_type IN (2, 3) AND game_date >= ? AND game_date < ?
+             AND state NOT IN ('OFF', 'FINAL', 'PPD', 'SUSP', 'CNCL')
+           ORDER BY game_date LIMIT ?""",
+        ((today - timedelta(days=STALE_DAYS_BACK)).isoformat(), (today - timedelta(days=1)).isoformat(),
+         STALE_DAYS_PER_RUN)).fetchall()
+    return [r[0] for r in rows]
+
+
 def sync_schedule(ctx: Context) -> str:
-    """This week's schedule, plus yesterday's and today's results."""
+    """This week's schedule, plus yesterday's and today's results, and any earlier day
+    whose results were missed."""
     today = util.et_date()
     games = nhl.parse_schedule_games(ctx.nhl_json(f"/schedule/{today}"))
-    for d in (today - timedelta(days=1), today):
+    for d in stale_days(ctx.conn, today) + [(today - timedelta(days=1)).isoformat(), today.isoformat()]:
         games += nhl.parse_score_games(ctx.nhl_json(f"/score/{d}"))
     db.upsert_games(ctx.conn, games, ctx.now)
     return f"{len({g['game_id'] for g in games})} games updated"
@@ -239,9 +257,17 @@ def archive_finished_games(ctx: Context, limit: int = 30) -> str:
         "SELECT game_id, season FROM games WHERE state = 'OFF' AND game_type IN (2, 3) "
         "AND season = ? ORDER BY game_id", (config.CURRENT_SEASON,)).fetchall()
     todo = [r for r in rows if not nhl.pbp_path(r["season"], r["game_id"]).exists()][:limit]
-    for r in todo:
-        save_pbp(r["season"], r["game_id"])
-    return f"{len(todo)} games saved"
+    failed = []
+    for r in todo:  # one game the NHL won't serve mustn't hold up every game after it
+        try:
+            save_pbp(r["season"], r["game_id"])
+        except Exception as e:  # noqa: BLE001  (logged and retried next run)
+            log.warning("play-by-play for %s not saved: %s", r["game_id"], e)
+            failed.append(r["game_id"])
+    if todo and len(failed) == len(todo):
+        raise RuntimeError(f"no play-by-play saved: {', '.join(map(str, failed))}")
+    note = f", failed: {', '.join(map(str, failed))}" if failed else ""
+    return f"{len(todo) - len(failed)} games saved{note}"
 
 
 def save_pbp(season: int, game_id: int) -> None:
@@ -278,7 +304,7 @@ def games_on(conn, now) -> list:
     return conn.execute(
         """SELECT game_id, season, away, home, state, start_utc FROM games
            WHERE game_type IN (2, 3) AND start_utc <= ? AND start_utc >= ?
-             AND state NOT IN ('OFF', 'FINAL', 'PPD', 'CNCL')""",
+             AND state NOT IN ('OFF', 'FINAL', 'PPD', 'SUSP', 'CNCL')""",
         (util.iso(now + timedelta(minutes=2)), util.iso(now - timedelta(hours=5)))).fetchall()
 
 

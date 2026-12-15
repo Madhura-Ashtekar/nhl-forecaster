@@ -248,6 +248,32 @@ class LineupTests(unittest.TestCase):
         self.assertAlmostEqual(m.lineup_delta("SEA", None), m.recent_strength("SEA") - m.usual_strength("SEA"))
         self.assertEqual(m.lineup_effects(g)["home"], 0.0)
 
+    def test_traded_skater_is_labelled(self):
+        """The star moves to SJS: still missing for SEA (and still counted), labelled with his new team."""
+        later = game(300, "2026-10-20", "VAN", "SJS", 2, 2, 2.0, 2.0)
+        later["lineups"] = {"home": [(400 + i, None, "F") for i in range(18)],
+                            "away": [(1, "Star Player", "F")] + [(201 + i, None, "F") for i in range(17)]}
+        without = ["Fill In"] + [f"Player {i}" for i in range(2, 19)]
+        g = game(999, "2026-11-01", "SEA", "SJS")
+        g["lineups"] = {"home": [(None, n, "F") for n in without]}
+        m = model.M2Model(self.params, self.records)
+        list(model.walk(self.history + [later, g], [m]))
+        miss = m.missing(g, "home")
+        self.assertEqual([(x["name"], x["now_with"]) for x in miss], [("Star Player", "SJS")])
+
+    def test_last_lineup_stands_in(self):
+        """No projected lineup: the team's next game uses its last dressed lineup, later games don't."""
+        star_out = game(120, "2026-10-20", "SEA", "SJS", 3, 3, 3.0, 3.0)
+        star_out["lineups"] = {"home": [(50, "Fill In", "F")] + [(pid, f"Player {pid}", "F") for pid in range(2, 19)],
+                               "away": [(200 + pid, None, "F") for pid in range(18)]}
+        last = predict.last_lineups(self.history + [star_out])
+        self.assertEqual([pid for pid, _, _ in last["SEA"]][0], 50)
+        self.assertEqual(len(last["SJS"]), 18)
+        m = model.M2Model(self.params, self.records)
+        self.assertEqual(len(predict.settings_version(m)), 10)
+        self.assertNotEqual(predict.settings_version(m),
+                            predict.settings_version(model.M2Model(replace(self.params, luck_c=0.1))))
+
     def test_call_up_counts_as_no_record(self):
         m, g, _ = self._predict(["Nobody Known"] + [f"Player {i}" for i in range(2, 19)])
         self.assertIsNone(m.tonight_skaters(g, "home")[0])

@@ -59,7 +59,7 @@ def assess(pred: dict | None, market: dict | None, home: str, away: str) -> dict
     if gtd:
         flags.append(f"Game-time decision: {', '.join(gtd)}")
     fresh = [f"{x['name']} ({teams[s]})" for s in ("away", "home") for x in lineups.get(s, {}).get("missing", [])
-             if x["share"] >= RECENT and x["pts"] >= KEY_PLAYER]
+             if x["share"] >= RECENT and x["pts"] >= KEY_PLAYER and not x.get("now_with")]
     if fresh:
         flags.append(f"Only just out of the lineup: {', '.join(fresh)}")
 

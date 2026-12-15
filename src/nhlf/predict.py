@@ -64,6 +64,27 @@ def projected_lineups(conn, teams, now) -> dict[str, dict]:
     return out
 
 
+def last_lineups(games) -> dict[str, list]:
+    """Each team's skaters in its latest finished game with a known lineup: the stand-in for
+    a game with no projected lineup yet. Injuries last, so the last lineup beats the team's
+    recent regulars (test seasons: -0.0016 log loss per game without a lineup; 15 Dec 2026)."""
+    out = {}
+    for g in games:
+        if g["home_score"] is not None and g.get("lineups"):
+            for side in ("home", "away"):
+                if len(g["lineups"].get(side) or []) >= 15:
+                    out[g[side]] = g["lineups"][side]
+    return out
+
+
+def settings_version(m2) -> str:
+    """A short fingerprint of the settings behind a prediction, saved with it, so results
+    can be split by model version later."""
+    import hashlib
+    from dataclasses import asdict
+    return hashlib.sha256(json.dumps(asdict(m2.p), sort_keys=True).encode()).hexdigest()[:10]
+
+
 def upcoming(conn, now=None) -> list[tuple[dict, dict]]:
     """(game, {model name: prediction}) for games that haven't started, in the next 3 days."""
     now = now or util.utcnow()
@@ -75,11 +96,21 @@ def upcoming(conn, now=None) -> list[tuple[dict, dict]]:
             and now < util.parse_iso(g["start_utc"]) <= now + HORIZON]
     reports = goalie_reports(conn, [g["game_id"] for g in soon], now)
     lineups = projected_lineups(conn, {g[s] for g in soon for s in ("home", "away")}, now)
+    last = last_lineups(games)
+    nxt = {}  # each team's next game: only that one falls back on the last lineup
+    for g in sorted(soon, key=lambda g: g["start_utc"]):
+        for side in ("home", "away"):
+            nxt.setdefault(g[side], g["game_id"])
     for g in soon:
         rep = reports.get(g["game_id"], {})
         g["starters"] = {side: rep[g[side]] for side in ("home", "away") if g[side] in rep}
         g["lineups"] = {side: [(None, n, pos) for n, pos in lineups[g[side]]["skaters"]]
-                        for side in ("home", "away") if g[side] in lineups} or None
+                        for side in ("home", "away") if g[side] in lineups}
+        g["from_last_game"] = [side for side in ("home", "away")
+                               if g[side] not in lineups and nxt.get(g[side]) == g["game_id"] and g[side] in last]
+        for side in g["from_last_game"]:
+            g["lineups"][side] = last[g[side]]
+        g["lineups"] = g["lineups"] or None
     soon_ids = {g["game_id"] for g in soon}
     out = []
     for g, pred in model.walk(games, [tm, elo, m2]):
@@ -105,17 +136,24 @@ def upcoming(conn, now=None) -> list[tuple[dict, dict]]:
             skaters = m2.tonight_skaters(g, side)
             lu = lineups.get(g[side])
             missing = [{"name": x["name"], "value": round(x["value"], 3), "share": x["share"],
-                        "pts": round(_player_cost(m2, g, side, x), 4)} for x in m2.missing(g, side)]
+                        "pts": round(_player_cost(m2, g, side, x), 4), "now_with": x["now_with"]}
+                       for x in m2.missing(g, side)]
             lineup[side] = {
-                "projected": skaters is not None, "effect": round(lineup_eff[side], 4),
+                "projected": skaters is not None and side not in g["from_last_game"],
+                "last_game": side in g["from_last_game"], "effect": round(lineup_eff[side], 4),
                 "unmatched": [n for (_, n, _), pid in zip(g["lineups"][side], skaters) if pid is None]
-                             if skaters else [],
+                             if skaters and side not in g["from_last_game"] else [],
                 "gtd": lu["gtd"] if lu else [],
                 "missing": sorted(missing, key=lambda x: -x["pts"])[:6],
             }
         lineup_effect = pred["m2"]["home"] - pred["m2"]["p_home_usual_lineups"]
+        luck_eff = m2.luck_effects(g)
+        luck = {side: {"for": round(m2.recent_luck(g[side])[0], 3), "against": round(m2.recent_luck(g[side])[1], 3),
+                       "games": len(m2.luck.get(g[side], ())), "effect": round(luck_eff[side], 4)}
+                for side in ("home", "away")} if m2.p.luck_games else None
         g["inputs"] = {
-            "lineups": lineup, "lineup_effect_home": round(lineup_effect, 4),
+            "lineups": lineup, "lineup_effect_home": round(lineup_effect, 4), "luck": luck,
+            "version": settings_version(m2),
             "home": {k: round(v, 3) for k, v in r[g["home"]].items()},
             "away": {k: round(v, 3) for k, v in r[g["away"]].items()},
             "home_b2b": g["home_b2b"], "away_b2b": g["away_b2b"],

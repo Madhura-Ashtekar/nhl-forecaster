@@ -99,6 +99,19 @@ class SimulateTests(unittest.TestCase):
             self.assertGreaterEqual(r["p_round2"], r["p_conf_final"])
             self.assertGreaterEqual(r["p_final"], r["p_cup"])
 
+    def test_injury_shift_counts_the_lineup_once(self):
+        """Future games already measure the recent regulars against the usual lineup; the
+        injury shift adds only the latest lineup's difference from the recent regulars."""
+        from nhlf import model
+        m2 = model.M2Model(model.M2Params(l_usage=0.999))
+        m2.values = {1: 0.3, 2: 0.0, 3: -0.1}
+        m2.dressed["SEA"] = {1: 500.0, 2: 500.0}   # usual (long memory): 1 and 2
+        m2.recent["SEA"] = {2: 20.0, 3: 20.0}      # recent regulars: 2 and 3
+        self.assertAlmostEqual(season.injury_shift(m2, "SEA", [2, 3]), 0.0)      # latest = recent: nothing new
+        self.assertAlmostEqual(season.injury_shift(m2, "SEA", [1, 2]),
+                               2 * model.LINEUP_SCALE * (m2.lineup_delta("SEA", [1, 2]) - m2.lineup_delta("SEA", None)))
+        self.assertGreater(season.injury_shift(m2, "SEA", [1, 2]), 0)             # player 1 is back
+
     def test_same_seed_same_answer(self):
         st = tiny_setup()
         a = season.simulate(st, season.SeasonParams(), 100, seed=5)
@@ -173,6 +186,21 @@ class BracketTests(unittest.TestCase):
         conn.close()
         self.assertEqual(len(sr), 4)                     # no second round yet
         self.assertTrue(all(s["wins_hi"] + s["wins_lo"] == 2 for s in sr))
+
+
+    def test_live_game_is_not_a_win_yet(self):
+        """SEA leads 3-0 and game 4 is on, tied 0-0: still 3-0, not 3-1 to either side."""
+        conn = db.connect(":memory:")
+        gs = [g for g in self.games() if {g["home"], g["away"]} == {"SEA", "VAN"}]
+        db.upsert_games(conn, [dict(g, start_utc=g["game_date"] + "T23:00:00Z", season=20262027,
+                                    state="LIVE" if k == 3 else "OFF") for k, g in enumerate(gs)],
+                        "2027-04-01T00:00:00Z")
+        for k, g in enumerate(gs):
+            hs, as_ = (0, 0) if k == 3 else (g["home_score"], g["away_score"])
+            conn.execute("UPDATE games SET home_score = ?, away_score = ? WHERE game_id = ?", (hs, as_, g["game_id"]))
+        sr = playoffs.from_db(conn, 20262027)
+        conn.close()
+        self.assertEqual((sr[0]["hi"], sr[0]["wins_hi"], sr[0]["wins_lo"], sr[0]["winner"]), ("SEA", 3, 0, None))
 
 
 class SchedulerTests(unittest.TestCase):

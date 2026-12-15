@@ -144,6 +144,14 @@ def _so_share(games: list[dict], season: int) -> float:
     return sum(g["last_period_type"] == "SO" for g in ot) / len(ot) if len(ot) > 100 else 0.33
 
 
+
+def injury_shift(m2: model.M2Model, team: str, skaters: list) -> float:
+    """Change to the log ratio of scoring rates (home minus away) from the team's latest
+    lineup, for its next few games. The predictions for future games already measure the
+    team's recent regulars against its usual lineup (lineup_delta with no lineup), so only
+    the latest lineup's difference from those recent regulars is added here."""
+    return 2 * model.LINEUP_SCALE * (m2.lineup_delta(team, skaters) - m2.lineup_delta(team, None))
+
 def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, tuple[str, str]],
           m2prm=None, records=None, latest_lineups: dict | None = None, replay: bool = True) -> Setup:
     """Set up a simulation of `season` from `as_of` (an ET date).
@@ -188,7 +196,7 @@ def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, t
             for side in ("home", "away"):
                 last_lineup[g[side]] = [pid for pid, _, _ in g["lineups"][side]]
 
-    # injuries: the latest lineup vs. the usual one, for each team's next few games
+    # injuries: the latest lineup vs. the recent regulars, for each team's next few games
     inj = {}
     for t in teams:
         lu = (latest_lineups or {}).get(t) or last_lineup.get(t)
@@ -198,7 +206,7 @@ def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, t
         if isinstance(lu[0], tuple):
             fake = {"home": t, "lineups": {"home": lu}}
             lu = m2.tonight_skaters(fake, "home")
-        inj[t] = 2 * model.LINEUP_SCALE * m2.lineup_delta(t, lu)
+        inj[t] = injury_shift(m2, t, lu)
 
     if future:
         first, last = date.fromisoformat(min(g["game_date"] for g in future)), date.fromisoformat(

@@ -18,6 +18,7 @@ Team model, in short:
 M2 adds the starting goalie and tonight's lineup (see M2Model).
 """
 import math
+from collections import deque
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 
@@ -99,6 +100,15 @@ class TeamParams:
     tie_boost: float = 1.3
     ot_skill: float = 0.5
     ot_home: float = 0.0
+    # luck fade: the ratings learn mostly from goals, which carry finishing and goaltending
+    # talent but also recent bounces. When predicting, take back luck_c of each team's goals
+    # minus expected goals (for, and against) per game over its last luck_games games.
+    # 0 = off. Measured: helps in every season since 2021-22, not before (BACKTEST.md).
+    luck_games: int = 0
+    luck_c: float = 0.0
+
+
+LUCK_SCALE = 3.0  # goals per game per team, roughly: turns goals of luck into a log-rate change
 
 
 class TeamModel:
@@ -111,6 +121,7 @@ class TeamModel:
         self.gp: dict[str, int] = {}
         self.level = math.log(2.8)
         self.season: int | None = None
+        self.luck: dict[str, deque] = {}  # team -> recent (goals - xG for, goals - xG against)
 
     def _team(self, t: str) -> None:
         if t not in self.att:
@@ -133,9 +144,41 @@ class TeamModel:
         for t in (g["home"], g["away"]):
             self._team(t)
         rest = p.b2b * (g["away_b2b"] - g["home_b2b"])  # > 0 helps home
-        lam_h = math.exp(self.level + p.home + self.att[g["home"]] + self.dfn[g["away"]] + rest)
-        lam_a = math.exp(self.level + self.att[g["away"]] + self.dfn[g["home"]] - rest)
+        luck_h, luck_a = self.luck_shift(g)
+        lam_h = math.exp(self.level + p.home + self.att[g["home"]] + self.dfn[g["away"]] + rest + luck_h)
+        lam_a = math.exp(self.level + self.att[g["away"]] + self.dfn[g["home"]] - rest + luck_a)
         return lam_h, lam_a
+
+    def recent_luck(self, team: str) -> tuple[float, float]:
+        """Goals minus expected goals per game, for and against, over the last luck_games."""
+        d = self.luck.get(team)
+        if not d:
+            return 0.0, 0.0
+        return sum(x[0] for x in d) / len(d), sum(x[1] for x in d) / len(d)
+
+    def luck_shift(self, g: dict, leave_out: str | None = None) -> tuple[float, float]:
+        """Change to each side's log scoring rate from fading recent luck.
+        leave_out: "home" or "away" to ignore that team's luck (for luck_effects)."""
+        if not self.p.luck_games or not self.p.luck_c:
+            return 0.0, 0.0
+        (hf, ha), (af, aa) = ((0.0, 0.0) if leave_out == side else self.recent_luck(g[side])
+                              for side in ("home", "away"))
+        c = self.p.luck_c / LUCK_SCALE
+        return -c * (hf + aa), -c * (af + ha)
+
+    def luck_effects(self, g: dict) -> dict[str, float]:
+        """What fading each team's own recent luck does to that team's win chance."""
+        lam_h, lam_a = TeamModel.rates(self, g)
+        full_h, full_a = self.luck_shift(g)
+        p = self.p
+        now = outcome(lam_h, lam_a, p.tie_boost, p.ot_skill, p.ot_home)["home"]
+        out = {}
+        for side in ("home", "away"):
+            sh, sa = self.luck_shift(g, leave_out=side)
+            without = outcome(lam_h * math.exp(sh - full_h), lam_a * math.exp(sa - full_a),
+                              p.tie_boost, p.ot_skill, p.ot_home)["home"]
+            out[side] = (now - without) if side == "home" else (without - now)
+        return out
 
     def predict(self, g: dict) -> dict:
         lam_h, lam_a = self.rates(g)
@@ -153,6 +196,8 @@ class TeamModel:
         y_h = w * (g["home_xg"] or 0) + (1 - w) * g["home_g"]
         y_a = w * (g["away_xg"] or 0) + (1 - w) * g["away_g"]
         lam_h, lam_a = self.rates(g)
+        luck_h, luck_a = self.luck_shift(g)  # the ratings learn from the rates before the luck fade
+        lam_h, lam_a = lam_h * math.exp(-luck_h), lam_a * math.exp(-luck_a)
         r_h, r_a = y_h - lam_h, y_a - lam_a
         h, a = g["home"], g["away"]
         k_h, k_a = self._k(h), self._k(a)
@@ -163,6 +208,10 @@ class TeamModel:
         self.level += self.p.k_level * (r_h + r_a)
         self.gp[h] += 1
         self.gp[a] += 1
+        if self.p.luck_games and g["home_xg"] is not None:
+            gh, ga = g["home_g"] - g["home_xg"], g["away_g"] - g["away_xg"]
+            self.luck.setdefault(h, deque(maxlen=self.p.luck_games)).append((gh, ga))
+            self.luck.setdefault(a, deque(maxlen=self.p.luck_games)).append((ga, gh))
 
     def ratings(self) -> dict[str, dict]:
         """Each team's expected goals for and against per game vs. an average opponent,
@@ -378,7 +427,9 @@ class M2Model(TeamModel):
         return out
 
     def missing(self, g: dict, side: str, min_share: float = 0.5) -> list[dict]:
-        """Usual skaters not in tonight's lineup, most valuable first."""
+        """Usual skaters not in tonight's lineup, most valuable first. now_with: the team a
+        traded skater has dressed for since (he still counts against the usual lineup: the
+        team's ratings were earned with him, and dropping him tested worse, 15 Dec 2026)."""
         skaters = self.tonight_skaters(g, side)
         if not skaters:
             return []
@@ -386,8 +437,9 @@ class M2Model(TeamModel):
         out = []
         for pid, share in self.usual_lineup(g[side]).items():
             if share >= min_share and pid not in tonight:
+                moved = self.player_team.get(pid, g[side])
                 out.append({"id": pid, "name": self.player_names.get(pid), "share": round(share, 2),
-                            "value": self.value(pid)})
+                            "value": self.value(pid), "now_with": moved if moved != g[side] else None})
         return sorted(out, key=lambda x: -x["value"])
 
     # ----- goalies -----
@@ -659,7 +711,8 @@ def load_games(conn, first_season: int = 20152016) -> list[dict]:
         prev_day = _day_before(g["game_date"])
         g["home_b2b"] = int(last_played.get(g["home"]) == prev_day)
         g["away_b2b"] = int(last_played.get(g["away"]) == prev_day)
-        last_played[g["home"]] = last_played[g["away"]] = g["game_date"]
+        if g["state"] not in ("PPD", "CNCL"):  # a postponed game doesn't tire anyone
+            last_played[g["home"]] = last_played[g["away"]] = g["game_date"]
         games.append(g)
     return games
 

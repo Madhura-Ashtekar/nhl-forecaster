@@ -18,7 +18,7 @@ from . import config, db, jobs, util
 log = logging.getLogger(__name__)
 
 LIVE_STATES = {"LIVE", "CRIT"}
-DONE_STATES = {"FINAL", "OFF"}
+DONE_STATES = {"FINAL", "OFF", "PPD", "SUSP", "CNCL"}  # nothing more to follow today
 MIN = 60
 SLACK = 10                # seconds of tolerance for a tick arriving a little early
 RETRY_FAILED_AFTER = 10 * MIN

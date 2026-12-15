@@ -162,7 +162,7 @@ def cmd_backtest(args) -> int:
     games = model.load_games(conn)
     if args.no_tune:
         team, elo, home_rate = backtest.load_params()
-        m2 = backtest.load_m2_params()
+        m2 = backtest.load_m2_params(with_pick=False)  # the fixed protocol; the season pick is ROLLING.md's
     else:
         if args.keep_m1:
             team, elo, home_rate = backtest.load_params()
@@ -256,6 +256,8 @@ def main(argv=None) -> int:
                                            "leaked, then score them (BLIND_TEST.md)")
     bl.add_argument("--days", type=int, default=5, help="how many days back (default 5)")
     bl.add_argument("--last", default=None, help="last day, e.g. 2026-12-14 (default: the latest finished day)")
+    sub.add_parser("backtest-rolling", help="test re-tuning every season on the seasons before it, pick "
+                                            "this season's settings and write ROLLING.md")
     h = sub.add_parser("season-history", help="replay this season's odds for past dates (for the charts)")
     h.add_argument("--first", default=None, help="first date, e.g. 2026-10-15 (default: 15 Oct)")
     h.add_argument("--last", default=None, help="last date (default: yesterday)")
@@ -303,6 +305,14 @@ def main(argv=None) -> int:
               f"{out['expected']:.1f}), log loss {out['ll']:.4f}; leak checks "
               f"{'passed' if out['leak_passed'] else 'FAILED'}. Details in BLIND_TEST.md")
         return 0 if out["leak_passed"] else 1
+    elif args.cmd == "backtest-rolling":
+        from . import rolling
+        ev = rolling.run(db.connect())
+        print(f"re-tuning every season, {min(ev['picks'])}-{max(ev['picks'])}: {ev['change']:+.5f} log loss "
+              f"per game (± {ev['se']:.5f}) vs fixed settings over {ev['n']} games")
+        print(f"in use this season: {ev['this_season']}")
+        print(f"report: {config.ROOT / 'ROLLING.md'}")
+        return 0
     elif args.cmd == "backtest-season":
         return cmd_backtest_season(args)
     elif args.cmd == "season-history":

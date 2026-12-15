@@ -62,8 +62,11 @@ def from_db(conn, season: int, before: str | None = None) -> list[dict]:
     """The season's playoff series; with `before` (an ET date), only games before it count
     (a replay must not learn who advanced from the schedule of the next round)."""
     rows = [dict(r) for r in conn.execute(
-        "SELECT game_id, game_date, home, away, home_score, away_score FROM games "
+        "SELECT game_id, game_date, home, away, home_score, away_score, state FROM games "
         "WHERE season = ? AND game_type = 3 ORDER BY game_date, game_id", (season,))]
+    for r in rows:  # a game still being played has its current score saved: it isn't a win yet
+        if r.pop("state") not in ("OFF", "FINAL"):
+            r["home_score"] = r["away_score"] = None
     if before:
         rows = [r for r in rows if r["game_date"] < before]
     return series(rows)

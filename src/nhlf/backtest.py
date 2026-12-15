@@ -251,11 +251,13 @@ PARAMS_PATH = config.DATA_DIR / "models" / "pregame_params.json"
 def save_params(team, elo, home_rate, test: dict | None = None, m2=None) -> None:
     """Save the tuned settings, plus the headline test results the web page quotes."""
     PARAMS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    util.write_atomic(PARAMS_PATH, json.dumps({"team_v1": asdict(team), "elo": asdict(elo),
-                                               "m2": asdict(m2) if m2 else None,
-                                               "home_rate": home_rate, "tuned_at": util.iso(util.utcnow()),
-                                               "tuned_on": [min(TUNE_SEASONS), max(TUNE_SEASONS)],
-                                               "test": test}, indent=2).encode())
+    old = json.loads(PARAMS_PATH.read_text()) if PARAMS_PATH.exists() else {}
+    d = {"team_v1": asdict(team), "elo": asdict(elo), "m2": asdict(m2) if m2 else None,
+         "home_rate": home_rate, "tuned_at": util.iso(util.utcnow()),
+         "tuned_on": [min(TUNE_SEASONS), max(TUNE_SEASONS)], "test": test}
+    if old.get("season_pick"):  # this season's pick from `backtest-rolling` (re-run it after re-tuning)
+        d["season_pick"] = old["season_pick"]
+    util.write_atomic(PARAMS_PATH, json.dumps(d, indent=2).encode())
 
 
 def test_summary() -> dict | None:
@@ -272,13 +274,18 @@ def load_params():
     return model.TeamParams(**d["team_v1"]), model.EloParams(**d["elo"]), d["home_rate"]
 
 
-def load_m2_params() -> model.M2Params:
-    """M2's tuned settings; before M2 is tuned, M1's settings plus the goalie defaults."""
+def load_m2_params(with_pick: bool = True) -> model.M2Params:
+    """M2's tuned settings; before M2 is tuned, M1's settings plus the goalie defaults.
+    with_pick: plus the changes `backtest-rolling` picked for this season (rolling.py)."""
     team, _, _ = load_params()
     if PARAMS_PATH.exists():
-        d = json.loads(PARAMS_PATH.read_text()).get("m2")
-        if d:
-            return model.M2Params(**d)
+        saved = json.loads(PARAMS_PATH.read_text())
+        if saved.get("m2"):
+            prm = model.M2Params(**saved["m2"])
+            pick = saved.get("season_pick")
+            if with_pick and pick and pick.get("season") == config.CURRENT_SEASON:
+                prm = replace(prm, **pick["changes"])
+            return prm
     return model.M2Params(**asdict(team))
 
 

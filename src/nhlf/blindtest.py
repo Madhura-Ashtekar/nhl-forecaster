@@ -7,8 +7,9 @@ expected goals, goalies' goals allowed, relief goalies); only after the whole da
 predicted do the models learn that day's results, as the app does overnight. Each game is
 predicted twice:
 - morning: starting goalies unknown (each team's usual goalies, weighted by their share
-  of recent starts). The trust level comes from how far that could move, the way
-  TRUST_BACKTEST.md does it.
+  of recent starts) and skaters as in each team's previous game (the app's stand-in when
+  no lineup is projected). The trust level comes from how far the goalies could move it,
+  the way TRUST_BACKTEST.md does it.
 - puck drop: the actual starters and the skaters who dressed (both known at warm-ups).
 The predictions go to data/blind/<first>_<last>.json, which holds no results; its
 SHA-256 is printed so the file can be shown unchanged.
@@ -23,8 +24,10 @@ shows the test can catch a leak.
 Step 3, score. Read the locked file back, look up the results in the database, and write
 BLIND_TEST.md.
 
-Nothing here was tuned on these games: the settings come from 2016-21 (BACKTEST.md), and
-skater values from the two seasons before this one.
+Nothing here was tuned on these games: the settings come from 2016-21 (BACKTEST.md), the
+overtime split and this season's pick (ROLLING.md) from seasons before this one, and skater
+values from the two seasons before this one. The window is small: this is first a leak
+check; BACKTEST.md and ROLLING.md measure skill.
 """
 import hashlib
 import json
@@ -71,6 +74,7 @@ def predict_window(games: list[dict], first: str, last: str, log=print, m2_param
     models = [m1, elo, m2]
     games = [g for g in games if g["game_date"] <= last]
     out, i = [], 0
+    prev_lineup = {}  # team -> skaters in its latest finished game (for the morning prediction)
     while i < len(games):
         day = games[i]["game_date"]
         j = i
@@ -86,7 +90,9 @@ def predict_window(games: list[dict], first: str, last: str, log=print, m2_param
                     continue
                 b = blind(g)
                 puck = m2.predict(b)
-                morning_g = dict(b, goalies=None, starters=None)
+                morning_g = dict(b, goalies=None, starters=None,
+                                 lineups={side: prev_lineup[g[side]] for side in ("home", "away")
+                                          if g[side] in prev_lineup} or None)
                 morning = m2.predict(morning_g)
                 t = trust.assess({"p_home": morning["home"],
                                   "inputs": json.dumps(trustbacktest._inputs(m2, morning_g, morning))},
@@ -108,6 +114,10 @@ def predict_window(games: list[dict], first: str, last: str, log=print, m2_param
         for g in batch:  # the day is over: now the models learn its results
             for m in models:
                 m.update(g)
+            if g["home_score"] is not None and g.get("lineups"):
+                for side in ("home", "away"):
+                    if len(g["lineups"].get(side) or []) >= 15:
+                        prev_lineup[g[side]] = g["lineups"][side]
         i = j
     log(f"predicted {len(out)} games from {first} to {last} without their results")
     return out
@@ -256,14 +266,16 @@ def write(rs: list[dict], path: str, digest: str, first: str, last: str, leak: d
          "the window was predicted from a copy of its games with the results taken out (score, how it ended, "
          "expected goals, goalies' goals allowed); only after the whole day was predicted did the model learn "
          "that day's results, as the app does overnight. Each game was predicted in the **morning** (starting "
-         "goalies unknown; skaters as they dressed) and at **puck drop** (the actual starters and who dressed, both known at warm-ups). "
+         "goalies unknown; skaters as in each team's previous game) and at **puck drop** (the actual starters and who dressed, both known at warm-ups). "
          f"The predictions were written to `{Path(path).relative_to(config.ROOT)}` before any result was "
          f"read (SHA-256 `{digest[:16]}…`). Nothing was tuned on these games: the settings come from 2016–21, "
-         "skater values from the two seasons before this one.", "",
+         "the overtime split and this season's pick (ROLLING.md) from seasons before this one, skater values "
+         "from the two seasons before this one. A window this small is first of all a leak check: "
+         "BACKTEST.md and ROLLING.md are the measures of skill.", "",
          "## How it did", "",
          "Picks are the puck-drop predictions. Log loss: lower is better; a coin flip scores 0.693.", "",
          "| Method | Picks right | Log loss | Brier |", "|---|---:|---:|---:|"]
-    for key, name in (("p_home", "**Model (M2), puck drop**"), ("morning", "Model, morning (goalies unknown)"),
+    for key, name in (("p_home", "**Model (M2), puck drop**"), ("morning", "Model, morning (goalies unknown, last game's skaters)"),
                       ("m1", "Team-only model (M1)"), ("elo", "Elo"), ("home_rate", "Home team always")):
         x = s[key]
         L.append(f"| {name} | {x['right']} of {n} ({_pct(x['right'] / n)}) | {x['ll']:.4f} | {x['brier']:.4f} |")
@@ -279,8 +291,8 @@ def write(rs: list[dict], path: str, digest: str, first: str, last: str, leak: d
           f"it got {got}. With these percentages, {got} or fewer happens {_pct(at_most)} of the time and {got} or "
           f"more {_pct(at_least)}, so this is {'normal' if min(at_most, at_least) > 0.1 else 'unusual'} luck.",
           f"- **Model vs. Elo:** {md:+.4f} ± {se:.4f} log loss per game (negative means the model was better). "
-          f"On {n} games that's {'within noise' if abs(md) < 2 * se else 'a clear difference'}; the 6,560-game "
-          "backtest in BACKTEST.md is the real measure.",
+          f"On {n} games that's {'within noise' if abs(md) < 2 * se else 'more than noise in this window'}; "
+          "the 6,560-game backtest in BACKTEST.md is the real measure.",
           f"- **Overtime and shootouts:** {len(ot)} of {n} games went past regulation. In regulation, the "
           f"model's pick lost {reg_lost} times.", "",
           "## Checks for leakage", "",
@@ -288,7 +300,8 @@ def write(rs: list[dict], path: str, digest: str, first: str, last: str, leak: d
           "schedule), who started in goal and which skaters dressed (both known at warm-ups), and everything "
           "from earlier days. Not the score, how it ended, expected goals, the goalies' goals allowed, or "
           "relief goalies (a relief appearance usually means the starter was pulled).", "",
-          "**Settings:** every tuned setting comes from a walk that stops at the end of 2020–21, so it never saw "
+          "**Settings:** the tuned settings come from a walk that stops at the end of 2020–21; the overtime "
+          "split and this season's pick (ROLLING.md) from completed seasons before this one. None of them saw "
           "this season. Skater values use only the two seasons before this one.", "",
           "**Scramble test.** For each day, every result from that day on was replaced with a made-up one (winner "
           "flipped, random scores, expected goals and goalie numbers, a fake relief goalie) and the whole walk "

@@ -30,7 +30,15 @@ def connect_ro() -> sqlite3.Connection:
 
 
 def local_tz():
-    return datetime.now().astimezone().tzinfo
+    """The Mac's time zone with its daylight-saving rules (America/Los_Angeles here), so a
+    game after the clocks change shows its real local time. Falls back to today's offset."""
+    import os
+    from zoneinfo import ZoneInfo
+    name = os.environ.get("TZ") or os.path.realpath("/etc/localtime").partition("zoneinfo/")[2]
+    try:
+        return ZoneInfo(name) if name else datetime.now().astimezone().tzinfo
+    except (KeyError, ValueError, OSError):
+        return datetime.now().astimezone().tzinfo
 
 
 def american_to_prob(v: float) -> float:
@@ -279,7 +287,7 @@ def _lineups(g: dict) -> str:
     parts = []
     for side in ("away", "home"):
         x = lu.get(side) or {}
-        if not x.get("projected"):
+        if not x.get("projected") and not x.get("last_game"):
             continue
         out = [m for m in x.get("missing", []) if m["pts"] >= 0.005]
         eff = x.get("effect", 0.0)
@@ -287,13 +295,35 @@ def _lineups(g: dict) -> str:
             continue
         pts = round(100 * eff)
         text = f"{_e(g[side])} " + (f"{'+' if pts > 0 else '−'}{abs(pts)} pts vs. usual" if pts else "about usual")
+        if x.get("last_game"):
+            text += " if it dresses as last game"
         if out:
             lasts = [_short(m["name"]) for m in out[:4]]
             text += " (out: " + ", ".join(
                 f"{_e(m['name'] if lasts.count(_short(m['name'])) > 1 else _short(m['name']))}"
+                f"{' (now ' + _e(m['now_with']) + ')' if m.get('now_with') else ''}"
                 f"{' −' + str(round(100 * m['pts'])) if m['pts'] >= 0.01 else ''}" for m in out[:4]) + ")"
         parts.append(text)
     return f'<div class="goalies">Lineups: {" · ".join(parts)}</div>' if parts else ""
+
+
+def _luck(g: dict) -> str:
+    """Teams whose recent goals ran well ahead of (or behind) their expected goals: the
+    model takes back part of that run, and says how much it moved the team's chance."""
+    lk = (g.get("inputs") or {}).get("luck")
+    if not lk:
+        return ""
+    parts = []
+    for side in ("away", "home"):
+        x = lk.get(side) or {}
+        pts = round(100 * x.get("effect", 0.0))
+        if not pts:
+            continue
+        net = x.get("for", 0.0) - x.get("against", 0.0)
+        word = "above" if net > 0 else "below"
+        parts.append(f"{_e(g[side])} {abs(net):.1f} goals a game {word} expected over its last "
+                     f"{x.get('games', 0)} ({'+' if pts > 0 else '−'}{abs(pts)} pts)")
+    return f'<div class="goalies">Recent luck: {" · ".join(parts)}</div>' if parts else ""
 
 
 def _trust(g: dict, p: float | None) -> str:
@@ -303,8 +333,8 @@ def _trust(g: dict, p: float | None) -> str:
     h_pick = p >= 0.5
     team = g["home"] if h_pick else g["away"]
     lo, hi = (t["low"], t["high"]) if h_pick else (1 - t["high"], 1 - t["low"])
-    rng = (f"likely {round(100 * lo)}–{round(100 * hi)}% for {_e(team)} by puck drop"
-           if round(100 * hi) - round(100 * lo) >= 1 else "no known change expected before puck drop")
+    rng = (f"goalie news could move {_e(team)} to {round(100 * lo)}–{round(100 * hi)}%"
+           if round(100 * hi) - round(100 * lo) >= 1 else "no goalie change expected before puck drop")
     items = [f"<li>{_e(f)}</li>" for f in t["flags"]]
     notes = [f"<li class=\"sub\">{_e(f)}</li>" for f in t.get("notes", [])]
     for w in t["what_if"]:
@@ -381,6 +411,7 @@ def game_card(g: dict, label: str | None = None) -> str:
   {split}
   <div class="goalies">Goalies: {_goalie(g, g["away"])} · {_goalie(g, g["home"])}</div>
   {_lineups(g)}
+  {_luck(g)}
   {_trust(g, p)}
   <div class="meta">{" · ".join(meta)}</div>
   {live_line}
