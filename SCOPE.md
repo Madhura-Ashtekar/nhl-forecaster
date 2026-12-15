@@ -401,7 +401,7 @@ hockey is, not from a bug. The report card shows it honestly.
 |---|---|---|
 | M0 | Start logging odds, goalie reports, lineups and injuries, standings; download historical data | **Done 13 Dec** |
 | M1 | Team-level pre-game model + backtest + basic **Tonight** screen | **Done 14 Dec** (see BACKTEST.md) |
-| M2 | Player ratings, lineups and injuries, power play and penalty kill, trust score + **Team** screen; must beat M1 | **Done 14 Dec** (beats M1 by 0.0017 log loss per game ± 0.0006 after the 14 Dec overtime fix; power play / penalty kill tested and left out of the win %, shown on the Team screen) |
+| M2 | Player ratings, lineups and injuries, power play and penalty kill, trust score + **Team** screen; must beat M1 | **Done 14 Dec** (beats M1 by 0.0025 log loss per game ± 0.0008 after the 14 Dec overtime fix and the 15 Dec lineup-memory change; power play / penalty kill tested and left out of the win %, shown on the Team screen) |
 | M3 | Live model + **Game** screen (Anaheim–Toronto replay passes) | **Done 14 Dec** (see LIVE_BACKTEST.md: log loss 0.4921 on 2021‑22 → 2025‑26 vs. 0.5079 for score and time alone; calibrated within 1.7 points; Anaheim–Toronto replay passes; live games read every 20 s) |
 | M4 | Season and playoff simulation + **Standings and odds** screen | **Done 15 Dec** (see SEASON_BACKTEST.md: "makes the playoffs" log loss 0.3313 on 2021‑22 → 2025‑26 vs. 0.3680 for standings and luck; points inside the 10–90% range 81%) |
 | M5 | **Report card**, polish | **Built 15 Dec**; its verdicts wait for saved games. Trust check on past seasons in TRUST_BACKTEST.md (goalie part passes; "few games" changed from a flag to a note) |

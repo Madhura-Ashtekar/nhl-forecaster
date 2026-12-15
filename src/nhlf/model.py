@@ -194,7 +194,11 @@ class M2Params(TeamParams):
     l_beta: float = 0.0
     l_shrink: float = 1000.0  # minutes of average history mixed into the on/off rate
     l_new: float = -0.02      # a skater with no NHL record in the last two seasons
-    l_usage: float = 0.9      # who usually dresses: fading by this per team game
+    # the usual lineup tonight's skaters are measured against: every game a skater dressed
+    # counts, fading by this per team game. A long memory works best (tuned 0.998: a game
+    # counts half after about 350 team games), so a regular out for weeks still counts as
+    # missing. Who counts as a regular for display is RECENT_USAGE below.
+    l_usage: float = 0.9
     # special teams, added to a skater's value: l_pp x (on-ice minus off-ice expected goals
     # for per 60 on the power play, shrunk) x his power-play minutes per game / 60, and the
     # same for expected goals against on the penalty kill (fewer is better)
@@ -205,6 +209,10 @@ class M2Params(TeamParams):
 
 LINEUP_SCALE = 0.5 / 2.9  # net goals per game -> log scoring rate, split between both teams
 FULL_LINEUP = 18
+# Who counts as a regular (the Missing list, the trust flags, matching names in projected
+# lineups): each game dressed counts, fading by this per team game, so roughly the last 20
+# games. Separate from l_usage, whose long memory would keep long-gone players "missing".
+RECENT_USAGE = 0.95
 
 
 class M2Model(TeamModel):
@@ -227,7 +235,8 @@ class M2Model(TeamModel):
         super().__init__(params or M2Params())
         self.records = records or {}       # season -> player id -> record (players.records)
         self.values: dict[int, float] = {}  # this season's skater values
-        self.dressed: dict[str, dict[int, float]] = {}  # team -> skater -> faded games dressed
+        self.dressed: dict[str, dict[int, float]] = {}  # team -> skater -> faded games dressed (l_usage)
+        self.recent: dict[str, dict[int, float]] = {}   # the same, fading by RECENT_USAGE
         self.player_names: dict[int, str] = {}
         self.player_team: dict[int, str] = {}
         self.player_pos: dict[int, str] = {}
@@ -270,24 +279,37 @@ class M2Model(TeamModel):
         return self.values.get(pid, self.p.l_new) if pid is not None else self.p.l_new
 
     def usual_lineup(self, team: str) -> dict[int, float]:
-        """Each skater's share of the team's recent games (1 = dressed for all of them)."""
-        d = self.dressed.get(team) or {}
-        return {pid: w * (1 - self.p.l_usage) for pid, w in d.items()}
+        """Each skater's share of the team's recent games (1 = dressed for all of them),
+        with the short memory (RECENT_USAGE): who counts as a regular."""
+        d = self.recent.get(team) or {}
+        return {pid: w * (1 - RECENT_USAGE) for pid, w in d.items()}
 
-    def usual_strength(self, team: str) -> float | None:
-        share = self.usual_lineup(team)
+    def _strength(self, dressed: dict | None, fade: float) -> float | None:
+        share = {pid: w * (1 - fade) for pid, w in (dressed or {}).items()}
         tot = sum(share.values())
         if tot < 1:
             return None
         return sum(w * self.value(pid) for pid, w in share.items()) * FULL_LINEUP / tot
 
+    def usual_strength(self, team: str) -> float | None:
+        """What the team's usual 18 skaters are worth, with the model's long memory (l_usage)."""
+        return self._strength(self.dressed.get(team), self.p.l_usage)
+
+    def recent_strength(self, team: str) -> float | None:
+        """The same for its recent regulars (RECENT_USAGE): the lineup the app calls usual."""
+        return self._strength(self.recent.get(team), RECENT_USAGE)
+
     def lineup_delta(self, team: str, skaters: list | None) -> float:
-        """Net goals per game: tonight's skaters minus the team's usual lineup."""
-        if not skaters or not self.values:
+        """Net goals per game: tonight's skaters minus the team's usual lineup (long memory).
+        With no lineup known, the team's recent regulars stand in for tonight's skaters."""
+        if not self.values:
             return 0.0
         usual = self.usual_strength(team)
         if usual is None:
             return 0.0
+        if not skaters:
+            recent = self.recent_strength(team)
+            return recent - usual if recent is not None else 0.0
         tonight = sum(self.value(pid) for pid in skaters) * FULL_LINEUP / len(skaters)
         return tonight - usual
 
@@ -322,7 +344,7 @@ class M2Model(TeamModel):
         if len(hits) == 1 or (hits and self.player_team.get(hits[0]) == team):
             return hits[0]
         last = util_norm(name.split()[-1])
-        mine = narrow([pid for pid in self.dressed.get(team, {})
+        mine = narrow([pid for pid in self.recent.get(team, {})
                        if util_norm((self.player_names.get(pid) or " ").split()[-1]) == last])
         return mine[0] if len(mine) == 1 else (hits[0] if hits else None)
 
@@ -334,16 +356,23 @@ class M2Model(TeamModel):
         da = self.lineup_delta(g["away"], self.tonight_skaters(g, "away"))
         return LINEUP_SCALE * (dh - da)
 
+    def usual_lineup_shift(self, g: dict) -> float:
+        """lineup_shift with each team's recent regulars in place of tonight's skaters."""
+        return LINEUP_SCALE * (self.lineup_delta(g["home"], None) - self.lineup_delta(g["away"], None))
+
     def lineup_effects(self, g: dict) -> dict[str, float]:
         """What each team's lineup tonight is worth vs. its usual lineup, in win chance for
-        that team (the other team's lineup held at its usual)."""
+        that team (the other team's lineup held at its usual). "Usual" here is the recent
+        regulars: the model's long-memory lineup is a baseline that the team ratings
+        offset, and only the gap from the recent regulars is about tonight."""
         p = self.p
         o = lambda lh, la: outcome(lh, la, p.tie_boost, p.ot_skill, p.ot_home)["home"]
-        lam_h, lam_a = self.rates(g, lineups=False)
+        lam_h, lam_a = self.rates(g, lineups="usual")
         base = o(lam_h, lam_a)
         out = {}
         for side, sign in (("home", 1), ("away", -1)):
-            d = self.lineup_delta(g[side], self.tonight_skaters(g, side))
+            skaters = self.tonight_skaters(g, side)
+            d = self.lineup_delta(g[side], skaters) - self.lineup_delta(g[side], None) if skaters else 0.0
             k = math.exp(LINEUP_SCALE * d * sign)
             out[side] = (o(lam_h * k, lam_a / k) - base) * sign
         return out
@@ -411,7 +440,9 @@ class M2Model(TeamModel):
             return 0.0
         return -self.p.g_weight * (self.g_rating(gid) - self.usual_rating(team))
 
-    def rates(self, g: dict, home_gid=..., away_gid=..., lineups: bool = True) -> tuple[float, float]:
+    def rates(self, g: dict, home_gid=..., away_gid=..., lineups: bool | str = True) -> tuple[float, float]:
+        """lineups: True = tonight's skaters, "usual" = each team's recent regulars,
+        False = no lineup term (the team ratings alone)."""
         lam_h, lam_a = super().rates(g)
         if home_gid is ...:
             home_gid = _expected_gid(self.scenarios(g, "home"))
@@ -421,7 +452,7 @@ class M2Model(TeamModel):
         lam_h *= math.exp(self.goalie_shift(g["away"], away_gid))
         lam_a *= math.exp(self.goalie_shift(g["home"], home_gid))
         if lineups:
-            shift = self.lineup_shift(g)
+            shift = self.lineup_shift(g) if lineups is True else self.usual_lineup_shift(g)
             lam_h, lam_a = lam_h * math.exp(shift), lam_a * math.exp(-shift)
         return lam_h, lam_a
 
@@ -445,7 +476,7 @@ class M2Model(TeamModel):
         shift = self.lineup_shift(g)
         o = lambda lh, la: outcome(lh, la, self.p.tie_boost, self.p.ot_skill, self.p.ot_home, playoffs)["home"]
         mix.update(cases=cases, p_home_usual_goalies=o(lam_h * math.exp(shift), lam_a * math.exp(-shift)),
-                   p_home_usual_lineups=sum(c["weight"] * o(*self.rates(g, c["home_goalie"], c["away_goalie"], False))
+                   p_home_usual_lineups=sum(c["weight"] * o(*self.rates(g, c["home_goalie"], c["away_goalie"], "usual"))
                                             for c in cases))
         return mix
 
@@ -466,15 +497,17 @@ class M2Model(TeamModel):
 
     def goalie_effects(self, g: dict) -> dict[str, float]:
         """What each team's likely goalie is worth, in win chance for that team, compared
-        with the team's usual goaltending (the other side held at its usual)."""
+        with the team's usual goaltending (the other side's goalie and both lineups held at
+        their usual, so this is the goalie alone; lineup_effects has the skaters)."""
         p = self.p
-        lam_h, lam_a = TeamModel.rates(self, g)
+        lam_h, lam_a = self.rates(g, None, None, lineups="usual")
         base = outcome(lam_h, lam_a, p.tie_boost, p.ot_skill, p.ot_home)["home"]
         out = {}
         for side in ("home", "away"):
             win = 0.0
             for gid, w in self.scenarios(g, side):
-                lh, la = (self.rates(g, gid, None) if side == "home" else self.rates(g, None, gid))
+                lh, la = (self.rates(g, gid, None, lineups="usual") if side == "home"
+                          else self.rates(g, None, gid, lineups="usual"))
                 win += w * outcome(lh, la, p.tie_boost, p.ot_skill, p.ot_home)["home"]
             out[side] = (win - base) if side == "home" else (base - win)
         return out
@@ -491,13 +524,15 @@ class M2Model(TeamModel):
         if g["home_score"] is not None and g.get("lineups"):
             for side in ("home", "away"):
                 team = g[side]
-                d = self.dressed.setdefault(team, {})
-                for k in list(d):
-                    d[k] *= self.p.l_usage
-                    if d[k] < 0.01:
-                        del d[k]
+                for memory, fade in ((self.dressed, self.p.l_usage), (self.recent, RECENT_USAGE)):
+                    d = memory.setdefault(team, {})
+                    for k in list(d):
+                        d[k] *= fade
+                        if d[k] < 0.01:
+                            del d[k]
+                    for pid, _, _ in g["lineups"][side]:
+                        d[pid] = d.get(pid, 0.0) + 1.0
                 for pid, name, pos in g["lineups"][side]:
-                    d[pid] = d.get(pid, 0.0) + 1.0
                     self.player_team[pid] = team
                     self.player_pos[pid] = pos
                     if name:

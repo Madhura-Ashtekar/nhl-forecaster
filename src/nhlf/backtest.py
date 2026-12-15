@@ -122,7 +122,8 @@ LINEUP_GRID = {
     "l_beta": [0.0, 0.25, 0.5, 0.75, 1.0, 1.5],
     "l_shrink": [250, 500, 1000, 2000, 4000],
     "l_new": [-0.06, -0.04, -0.02, 0.0],
-    "l_usage": [0.8, 0.85, 0.9, 0.95],
+    # until 15 Dec 2026 this stopped at 0.95, and tuning picked the top value
+    "l_usage": [0.8, 0.85, 0.9, 0.95, 0.97, 0.98, 0.99, 0.995, 0.998, 0.999, 0.9995],
 }
 ELO_GRID = {"k": [3, 4, 5, 6, 7, 8, 9, 10, 12, 15], "home": [10, 20, 25, 30, 35, 40, 50, 60],
             "carry": [0.4, 0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9]}
@@ -191,6 +192,7 @@ def tune_m2(games, team: model.TeamParams, rounds: int = 3, log=print) -> model.
 PARTS = {
     "starting goalies": {"g_weight": 0.0},
     "lineups": {"l_alpha": 0.0, "l_beta": 0.0},
+    "long lineup memory (vs. 0.95)": {"l_usage": 0.95},
 }
 
 
@@ -382,6 +384,19 @@ def report(rows, team, elo, home_rate, tune_rows, m2=None, parts=None, ot_use=No
                      "± 0.00033. Too small and too uncertain to keep (settings `l_pp`, `l_pk` stay 0).")
             L.append("- Special teams are still shown on the **Team** screen: who is on each unit and "
                      "each player's power-play and penalty-kill numbers.\n")
+            half = math.log(0.5) / math.log(m2.l_usage)
+            L.append("Changed on 15 Dec 2026: **lineup memory** (`l_usage`). Tonight's skaters used to be "
+                     "measured against roughly the team's last 20 games (0.95, the highest value the "
+                     "tuning tried). A regular out for weeks faded out of that usual lineup, so his "
+                     "absence was only partly counted: after 13 games out, MacKinnon counted as half a "
+                     f"regular. The values tried now go up to {max(LINEUP_GRID['l_usage'])}, and tuning on "
+                     f"2016‑21 picked {m2.l_usage} (a game counts half after about {half:,.0f} team games; "
+                     "0.998 to 0.9995 all score within 0.0001 of each other, 0.9998 is worse). The row "
+                     "above shows what going back to 0.95 would cost. That long-memory lineup is a "
+                     "baseline the team ratings learn around, so everything the app shows as \"vs. "
+                     "usual\" (the lineup line, the Missing list, the trust flags, and the \"moved M2\" "
+                     "line above) still compares tonight's skaters with the recent regulars (about the "
+                     "last 20 games), and so does the model when no lineup is known.\n")
 
     L.append(f"## By season (log loss)\n")
     L.append("| Season | Games | " + " | ".join(label.split(":")[0] for k, label in keys) + f" | {main.upper() if main == 'm2' else 'M1'} picked |")
