@@ -177,7 +177,9 @@ hands back when the code changes, so edits take effect within about two minutes.
   2021‑22 → 2025‑26 without re-tuning. Those test seasons have since been looked at for
   several decisions, so they flatter the model a little; the clean check from here on is
   the saved predictions, each stamped with the settings version that made it. Power play / penalty kill didn't help the win %, so
-  it is shown on the Team screen but left out of the model (see BACKTEST.md).
+  it is shown on the Team screen but left out of the model (see BACKTEST.md). Nor did team
+  special teams, discipline, style (rush, rebounds, forecheck, point shots), style-vs-style
+  matchups or finishing talent: [STYLE.md](STYLE.md).
 - A prediction counts only if it was saved before puck drop (`predictions` table). The
   page shows the latest one saved before the game. Games before 14 Dec show M1's pick.
 
@@ -278,6 +280,7 @@ incoming connections.
 | `BACKTEST.md` | The pre-game backtest report |
 | `ROLLING.md` | Re-tuning every season, and this season's pick |
 | `MARKET.md` | The model vs. Kalshi's prices on every game since 2025‑26 |
+| `STYLE.md` | Special teams, style, matchups and finishing: tested blind, not added |
 | `data/models/opening.json` | Each season's opening strengths from Kalshi's preseason playoff prices, with the prices and the model's own view |
 | `data/history/kalshi/candles/` | Kalshi's hourly prices before each past game (settled, so never fetched twice) |
 | `LIVE_BACKTEST.md` | The live win chance's backtest report |
