@@ -68,6 +68,7 @@ the parser tests skip without the saved pages. Standard library only; built and 
 | Starting goalies, projected and confirmed, for today and tomorrow | Daily Faceoff | every 15 min on game days, every 3 h otherwise |
 | Lineups, power-play and penalty-kill units, injuries | Daily Faceoff | hourly for teams still to play today; all 32 teams daily |
 | Standings | NHL feed | every 3 h |
+| NHL EDGE tracking totals of every team: skating speed and distance, shot speed and location, zone time (`edge_daily`). EDGE keeps no dated history, so this is the only record of what they were on a day; see [EDGE.md](EDGE.md) | NHL EDGE feed, 2 pages a team | each morning from 10:00 ET after a night of games |
 | Schedule and results | NHL feed | hourly on game days, every 6 h otherwise |
 | Full play-by-play of each finished game | NHL feed | every 30 min |
 | Expected goals for each finished game (the model's main input) | MoneyPuck shot file, only when it changes (about nightly) | checked every 2 h |
@@ -89,7 +90,7 @@ python3 -I run.py tick                  # run whatever is due right now
 python3 -I run.py loop                  # tick every minute in the foreground
 python3 -I run.py run odds              # run one job now: teams, schedule, odds, goalies,
                                         #   lineups [--teams SEA SJS | --all], standings, archive,
-                                        #   stats, predict
+                                        #   stats, predict, edge
 python3 -I run.py serve                 # the web app at http://localhost:8765
 python3 -I run.py serve --lan           # ...and on phones on your home Wi-Fi
 python3 -I run.py backtest              # re-tune the model and rewrite BACKTEST.md

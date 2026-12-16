@@ -64,6 +64,7 @@ def cadences(phase: str, teams_to_play: list[str]) -> dict[str, int | None]:
         "lineups_all": 24 * 60 * MIN,
         "live": 0 if phase == "live" else None,   # every tick, reading each game every ~20 s
         "season_schedule": None if phase == "live" else 24 * 60 * MIN,
+        "edge": None if phase == "live" else 60 * MIN,   # the job itself waits for the morning
     }
 
 
@@ -220,6 +221,7 @@ def _tick(conn, live_until: float | None = None) -> tuple[str, str]:
         ("predict", jobs.save_predictions, (ctx,)),  # after stats: uses them
         ("season_schedule", jobs.sync_season_schedule, (ctx,)),
         ("season", jobs.run_season, (ctx,)),         # after results, predictions and schedule
+        ("edge", jobs.snapshot_edge, (ctx,)),
         ("lineups_all", jobs.snapshot_lineups,
          (ctx, [r["abbrev"] for r in conn.execute("SELECT abbrev FROM teams ORDER BY abbrev")])),
         ("live", jobs.poll_live, (ctx, live_until)),  # last: uses what's left of the minute

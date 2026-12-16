@@ -268,6 +268,95 @@ def snapshot_standings(ctx: Context) -> str:
     return f"{len(rows)} teams"
 
 
+EDGE_FROM_HOUR = 10   # Eastern: give the NHL the night to load last night's tracking data
+EDGE_DONE = ("OFF", "FINAL", "PPD", "SUSP", "CNCL")
+EDGE_WAIT_DAYS = 7    # how far back an unfinished game still holds the snapshot back
+
+
+def edge_through_date(conn, now) -> tuple[str | None, str]:
+    """The day the next EDGE snapshot should cover: the last day of this season's regular-season
+    games, if every game up to it is over. Returns (date or None, why not)."""
+    et = now.astimezone(util.ET)
+    if et.hour < EDGE_FROM_HOUR:
+        return None, f"waiting until {EDGE_FROM_HOUR}:00 ET"
+    yesterday = (et.date() - timedelta(days=1)).isoformat()
+    week_ago = (et.date() - timedelta(days=EDGE_WAIT_DAYS)).isoformat()
+    season = config.CURRENT_SEASON
+    open_ = conn.execute(  # a game stuck in the feed for longer mustn't block every day after it
+        f"SELECT COUNT(*) FROM games WHERE season = ? AND game_type = 2 AND game_date BETWEEN ? AND ? "
+        f"AND (state IS NULL OR state NOT IN ({', '.join('?' * len(EDGE_DONE))}))",
+        (season, week_ago, yesterday, *EDGE_DONE)).fetchone()[0]
+    if open_:
+        return None, f"{open_} games up to {yesterday} not over yet"
+    last = conn.execute(
+        "SELECT MAX(game_date) FROM games WHERE season = ? AND game_type = 2 AND game_date <= ? "
+        "AND state IN ('OFF', 'FINAL')", (season, yesterday)).fetchone()[0]
+    return (last, "") if last else (None, "no regular-season games played yet")
+
+
+def _edge_team_ids(ctx: Context, teams: list[str]) -> dict[str, int]:
+    """EDGE wants the NHL's numeric team ids: from earlier snapshots, else from the schedule
+    (a few weeks of it, so a team with a week off is still found)."""
+    from .sources import edge
+    ids = {r["team"]: r["team_id"] for r in ctx.conn.execute(
+        "SELECT team, team_id FROM edge_daily WHERE season = ? GROUP BY team",
+        (config.CURRENT_SEASON,))}
+    day = util.et_date().isoformat()
+    for _ in range(4):
+        if all(t in ids for t in teams):
+            break
+        payload = ctx.nhl_json(f"/schedule/{day}")
+        ids = {**edge.team_ids(payload), **ids}
+        nxt = payload.get("nextStartDate")
+        if not nxt or nxt <= day:
+            break
+        day = nxt
+    return ids
+
+
+def snapshot_edge(ctx: Context) -> str:
+    """Each morning after a night of games: every team's NHL EDGE season-to-date numbers
+    (two requests a team). EDGE keeps no dated history, so this is the only way to know later
+    what a team's numbers were on a given day. Skips days with no new games; a team that fails
+    is tried again on the next run, the others are kept."""
+    from .sources import edge
+    through, why = edge_through_date(ctx.conn, util.parse_iso(ctx.now))
+    if through is None:
+        return f"not yet: {why}"
+    season = config.CURRENT_SEASON
+    teams = [r["abbrev"] for r in ctx.conn.execute("SELECT abbrev FROM teams ORDER BY abbrev")]
+    have = {r["team"] for r in ctx.conn.execute(
+        "SELECT team FROM edge_daily WHERE through_date = ?", (through,))}
+    todo = [t for t in teams if t not in have]
+    if not todo:
+        return f"up to date (games through {through})"
+    ids = _edge_team_ids(ctx, todo)
+    played = {r["team"]: r["n"] for r in ctx.conn.execute(
+        "SELECT team, COUNT(*) AS n FROM (SELECT home AS team FROM games WHERE season = ? AND "
+        "game_type = 2 AND game_date <= ? AND state IN ('OFF', 'FINAL') UNION ALL SELECT away FROM "
+        "games WHERE season = ? AND game_type = 2 AND game_date <= ? AND state IN ('OFF', 'FINAL')) "
+        "GROUP BY team", (season, through, season, through))}
+    failed = []
+    for t in todo:
+        try:
+            if t not in ids:
+                raise LookupError("no NHL team id")
+            pages = [ctx.nhl_json(edge.path(k, ids[t], season)) for k in edge.KINDS]
+            row = edge.parse(*pages)
+        except Exception as e:  # noqa: BLE001  (logged; the team is tried again next run)
+            log.warning("EDGE for %s not saved: %s", t, e)
+            failed.append(t)
+            continue
+        ctx.conn.execute(
+            f"INSERT OR REPLACE INTO edge_daily (through_date, team, season, team_id, games_played, "
+            f"fetched_at, {', '.join(edge.COLUMNS)}) VALUES ({', '.join('?' * (len(edge.COLUMNS) + 6))})",
+            (through, t, season, ids[t], played.get(t, 0), ctx.now, *(row[c] for c in edge.COLUMNS)))
+    saved = len(todo) - len(failed)
+    if failed:  # recorded as a failure so the scheduler tries the rest again in a few minutes
+        raise RuntimeError(f"games through {through}: {saved} teams saved, failed: {', '.join(failed)}")
+    return f"{saved} teams saved (games through {through})"
+
+
 def archive_finished_games(ctx: Context, limit: int = 30) -> str:
     """Save the full play-by-play of this season's finished games (once each)."""
     rows = ctx.conn.execute(

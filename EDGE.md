@@ -82,3 +82,12 @@ What this test can't answer is whether **this season's** EDGE numbers help. Last
 stale: rosters change and coaches change systems. EDGE keeps no dated history, so a fair test
 of up-to-date numbers needs snapshots saved day by day from now on. By the end of 2026‑27 that
 would give about four months of games to test.
+
+## Saving EDGE from now on
+
+Since 16 Dec 2026 the app saves every team's EDGE totals each morning (`edge_daily`, from
+10:00 ET once all of the previous night's games are over; nothing on days after no games). Each
+row says which day's games it includes (`through_date`) and how many games the team had played
+by then. The difference between two rows is what those days' games added. That gives
+game-by-game history that is fair to test with: a game sees only rows through the day before.
+The NHL's units change between seasons, so compare teams within a season, never across.

@@ -41,7 +41,7 @@ def cmd_run(args) -> int:
               "standings": jobs.snapshot_standings,
               "archive": jobs.archive_finished_games, "stats": jobs.refresh_stats,
               "predict": jobs.save_predictions, "season-schedule": jobs.sync_season_schedule,
-              "season": jobs.run_season}[args.job]
+              "season": jobs.run_season, "edge": jobs.snapshot_edge}[args.job]
         ok = scheduler.run_job(conn, name, fn, ctx)
     row = conn.execute("SELECT last_result, last_error FROM job_runs WHERE job = ?",
                        (name,)).fetchone()
@@ -232,7 +232,8 @@ def main(argv=None) -> int:
     sub.add_parser("loop", help="tick every minute in the foreground")
     r = sub.add_parser("run", help="run one job now")
     r.add_argument("job", choices=["teams", "schedule", "odds", "goalies", "lineups", "standings",
-                                   "archive", "stats", "predict", "season-schedule", "season"])
+                                   "archive", "stats", "predict", "season-schedule", "season",
+                                   "edge"])
     r.add_argument("--teams", nargs="+", help="lineups: NHL codes, e.g. SEA SJS")
     r.add_argument("--all", action="store_true", help="lineups: all 32 teams")
     sub.add_parser("status", help="what's been logged, and whether anything is failing")

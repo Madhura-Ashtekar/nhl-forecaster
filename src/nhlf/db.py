@@ -232,6 +232,18 @@ CREATE TABLE IF NOT EXISTS market_quotes (
     first_seen TEXT NOT NULL, last_seen TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS market_quotes_by_game ON market_quotes(game_id, source, id);
+-- NHL EDGE season-to-date team totals, saved each morning (sources/edge.py). EDGE keeps no
+-- dated history, so these rows are the only record of what a team's numbers were on a day.
+-- through_date: the last day of regular-season games they include.
+CREATE TABLE IF NOT EXISTS edge_daily (
+    through_date TEXT NOT NULL, team TEXT NOT NULL, season INTEGER NOT NULL,
+    team_id INTEGER NOT NULL, games_played INTEGER, fetched_at TEXT NOT NULL,
+    bursts_20 REAL, bursts_22 REAL, speed_max REAL, distance REAL, shots_90 REAL, shot_speed_max REAL,
+    shots REAL, shots_high REAL, shooting_pct REAL, oz_all REAL, nz_all REAL, dz_all REAL,
+    oz_es REAL, nz_es REAL, dz_es REAL, oz_pp REAL, dz_pp REAL, oz_pk REAL,
+    dz_pk REAL, sat_diff REAL, sog_diff REAL,
+    PRIMARY KEY (through_date, team)
+);
 CREATE TABLE IF NOT EXISTS job_runs (
     job TEXT PRIMARY KEY,
     last_started TEXT, last_ok TEXT, last_error TEXT, last_error_at TEXT, last_result TEXT,
