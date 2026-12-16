@@ -261,6 +261,8 @@ def main(argv=None) -> int:
     k = sub.add_parser("kalshi", help="download Kalshi's pre-game prices for finished games and compare the "
                                       "model with the market (MARKET.md)")
     k.add_argument("--no-download", action="store_true", help="only rewrite the report from what's saved")
+    k.add_argument("--preseason", action="store_true",
+                   help="work out every season's opening strengths again (normally once, on opening day)")
     h = sub.add_parser("season-history", help="replay this season's odds for past dates (for the charts)")
     h.add_argument("--first", default=None, help="first date, e.g. 2026-10-15 (default: 15 Oct)")
     h.add_argument("--last", default=None, help="last date (default: yesterday)")
@@ -323,6 +325,8 @@ def main(argv=None) -> int:
             st = kalshi.save_prices(conn)
             print(f"kalshi: {st['matched']} games matched, {st['priced']} priced at puck drop "
                   f"({st['fetched']} downloaded, {st['cached']} from the cache)")
+            from . import preseason
+            print(preseason.update(conn, force=args.preseason))
         from . import marketcheck
         out = marketcheck.run(conn)
         print(out["summary"])

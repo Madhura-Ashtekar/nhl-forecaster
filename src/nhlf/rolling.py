@@ -64,6 +64,11 @@ MARKET_EXTRAS = {
     "luck fade 20 games, 0.05": {"luck_games": 20, "luck_c": 0.05},
     "learning rate 0.011 + luck fade": {"k": 0.011, **LUCK},
     "learning rate 0.006 + luck fade": {"k": 0.006, **LUCK},
+    # opening ratings from Kalshi's preseason playoff prices (preseason.py), from 2025-26
+    "luck fade + market opening 0.5": {**LUCK, "open_w": 0.5},
+    "home ice 0.07 + luck fade + market opening 0.25": {"home": 0.07, **LUCK, "open_w": 0.25},
+    "home ice 0.07 + luck fade + market opening 0.5": {"home": 0.07, **LUCK, "open_w": 0.5},
+    "home ice 0.07 + luck fade + market opening 0.75": {"home": 0.07, **LUCK, "open_w": 0.75},
 }
 ALL = {**MENU, **MARKET_EXTRAS}
 
@@ -265,9 +270,10 @@ def report(ev: dict, base: model.M2Params) -> str:
                   f"{', '.join(_season(t) for t in c['taught_on'])}'s prices, the market picks {c['pick']}; "
                   f"on {_season(s)}'s results that changes log loss by {c['change']:+.4f} (± {c['se']:.4f}) "
                   f"against that season's results pick ({c['results_pick']}), over {c['n']} games."]
-        L += ["", "Caveat: the extra variants were written after seeing that the model rated home teams higher "
-              "than the market did on 2025-27, and the forward check is one part-season so far. Treat the "
-              "gain as small and unproven until more of this season is in.", ""]
+        L += ["", "Caveat: the extra variants were written after seeing, on 2025-27, that the model rated home "
+              "teams higher than the market did and fell furthest behind it in October (hence the market "
+              "opening, preseason.py). The forward check is one part-season so far. Treat the gain as "
+              "promising, not proven, until more of this season is in.", ""]
     L += [
           "## Every variant, season by season", "",
           "Log loss for today's settings; for every other variant, the change from it (negative = better).", "",

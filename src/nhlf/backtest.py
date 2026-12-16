@@ -246,13 +246,25 @@ def tune(games, rounds: int = 3, log=print):
 
 
 PARAMS_PATH = config.DATA_DIR / "models" / "pregame_params.json"
+OPENING_PATH = config.DATA_DIR / "models" / "opening.json"  # preseason.py writes it
+
+
+def load_opening() -> dict:
+    """season -> team -> the net strength Kalshi's preseason prices implied (preseason.py)."""
+    if not OPENING_PATH.exists():
+        return {}
+    d = json.loads(OPENING_PATH.read_text())
+    return {s: v["teams"] for s, v in d.items() if isinstance(v, dict) and v.get("teams")}
 
 
 def save_params(team, elo, home_rate, test: dict | None = None, m2=None) -> None:
     """Save the tuned settings, plus the headline test results the web page quotes."""
     PARAMS_PATH.parent.mkdir(parents=True, exist_ok=True)
     old = json.loads(PARAMS_PATH.read_text()) if PARAMS_PATH.exists() else {}
-    d = {"team_v1": asdict(team), "elo": asdict(elo), "m2": asdict(m2) if m2 else None,
+    m2d = asdict(m2) if m2 else None
+    if m2d:
+        m2d.pop("opening", None)  # data, kept in opening.json
+    d = {"team_v1": asdict(team), "elo": asdict(elo), "m2": m2d,
          "home_rate": home_rate, "tuned_at": util.iso(util.utcnow()),
          "tuned_on": [min(TUNE_SEASONS), max(TUNE_SEASONS)], "test": test}
     if old.get("season_pick"):  # this season's pick from `backtest-rolling` (re-run it after re-tuning)
@@ -285,8 +297,11 @@ def load_m2_params(with_pick: bool = True) -> model.M2Params:
     """M2's tuned settings; before M2 is tuned, M1's settings plus the goalie defaults.
     with_pick: plus the changes `backtest-rolling` picked for this season (rolling.py). Use
     with_pick=False for anything scored on past seasons: the pick was chosen on them. After
-    CURRENT_SEASON moves on, the old pick no longer applies until `backtest-rolling` runs."""
+    CURRENT_SEASON moves on, the old pick no longer applies until `backtest-rolling` runs.
+    The market's opening strengths (opening.json) come along either way; they only count
+    where open_w, part of a pick, is above 0."""
     team, _, _ = load_params()
+    prm = None
     if PARAMS_PATH.exists():
         saved = json.loads(PARAMS_PATH.read_text())
         if saved.get("m2"):
@@ -294,8 +309,9 @@ def load_m2_params(with_pick: bool = True) -> model.M2Params:
             pick = saved.get("season_pick")
             if with_pick and pick and pick.get("season") == config.CURRENT_SEASON:
                 prm = replace(prm, **_known(model.M2Params, pick["changes"]))
-            return prm
-    return model.M2Params(**asdict(team))
+    if prm is None:
+        prm = model.M2Params(**{k: v for k, v in asdict(team).items() if k != "opening"})
+    return replace(prm, opening=load_opening())
 
 
 # ----- report -----

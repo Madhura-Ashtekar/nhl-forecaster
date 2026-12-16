@@ -43,7 +43,9 @@ def list_markets(historical: bool, log=print, fetch_opts=None, **filters) -> lis
     path = "/historical/markets" if historical else "/markets"
     out, cursor = [], None
     for _ in range(200):
-        q = {"series_ticker": SERIES, "limit": 1000, **filters}
+        q = {"limit": 1000, **filters}
+        if "event_ticker" not in q:  # Kalshi won't take both
+            q.setdefault("series_ticker", SERIES)
         if cursor:
             q["cursor"] = cursor
         page = json.loads(http.fetch(f"{API}{path}?{urlencode(q)}", **(fetch_opts or {})))

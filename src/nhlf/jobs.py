@@ -129,8 +129,17 @@ def run_season(ctx: Context) -> str:
 
 def snapshot_kalshi(ctx: Context) -> str:
     """Kalshi's prices for the next few days' games, and closing prices of finished ones."""
+    from . import preseason
     from .sources import kalshi
-    return kalshi.snapshot(ctx.conn, util.parse_iso(ctx.now))
+    now = util.parse_iso(ctx.now)
+    out = kalshi.snapshot(ctx.conn, now)
+    try:  # once a season, on opening day: the market's opening strengths (preseason.py)
+        msg = preseason.update(ctx.conn, now, log=lambda *_: None, fetch_opts=kalshi.QUICK)
+        if msg != "opening strengths up to date":
+            out += "; " + msg
+    except http.FetchError as err:
+        out += f"; preseason prices not read ({err}), tried again next run"
+    return out
 
 
 def snapshot_odds(ctx: Context) -> str:

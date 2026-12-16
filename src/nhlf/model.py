@@ -19,7 +19,7 @@ M2 adds the starting goalie and tonight's lineup (see M2Model).
 """
 import math
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
 MAX_GOALS = 15
@@ -107,6 +107,14 @@ class TeamParams:
     # hurts a little in 2016-18 and 2020-21; picked for 2026-27 by re-tuning on earlier seasons.
     luck_games: int = 0
     luck_c: float = 0.0
+    # opening ratings from the market (preseason.py): at the start of a season with Kalshi
+    # preseason prices, move each team's net rating (attack minus defence) open_w of the way
+    # to the strength those prices imply. The market knows the summer's trades, signings and
+    # injuries; the carried-over ratings don't. 0 = off. opening: season (as a string) ->
+    # team -> net strength (log scale, centred), filled from data/models/opening.json by
+    # backtest.load_m2_params.
+    open_w: float = 0.0
+    opening: dict = field(default_factory=dict)
 
 
 LUCK_SCALE = 3.0  # goals per game per team, roughly: turns goals of luck into a log-rate change
@@ -139,6 +147,12 @@ class TeamModel:
             for t in d:
                 d[t] = (d[t] - mean) * self.p.carry
         self.gp = {t: 0 for t in self.gp}
+        target = self.p.opening.get(str(season)) if self.p.open_w else None
+        for t, s in (target or {}).items():
+            self._team(t)
+            d = self.p.open_w * (s - (self.att[t] - self.dfn[t]))
+            self.att[t] += d / 2
+            self.dfn[t] -= d / 2
 
     def rates(self, g: dict) -> tuple[float, float]:
         p = self.p

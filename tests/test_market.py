@@ -164,5 +164,71 @@ class MarketTaughtPickTests(unittest.TestCase):
                 backtest.PARAMS_PATH = saved
 
 
+class OpeningTests(unittest.TestCase):
+    def test_new_season_moves_net_rating_part_way_to_the_market(self):
+        from nhlf import model
+        prm = model.M2Params(carry=1.0, open_w=0.5, opening={"20262027": {"SJS": 0.2, "PIT": -0.2}})
+        m = model.TeamModel(prm)
+        for t, a, d in (("SJS", -0.1, 0.1), ("PIT", 0.1, -0.1), ("SEA", 0.0, 0.0)):
+            m._team(t)
+            m.att[t], m.dfn[t] = a, d
+        m.new_season(20262027)
+        net = {t: m.att[t] - m.dfn[t] for t in m.att}
+        self.assertAlmostEqual(net["SJS"], 0.0)     # from -0.2 half way to +0.2
+        self.assertAlmostEqual(net["PIT"], 0.0)
+        self.assertAlmostEqual(net["SEA"], 0.0)     # not in the market's list: untouched
+        self.assertAlmostEqual(m.att["SJS"] + m.dfn["SJS"], 0.0)  # attack and defence share it
+        def two_teams(p):  # the season start centres ratings, so keep the average at 0
+            x = model.TeamModel(p)
+            for t, a, d in (("SJS", -0.1, 0.1), ("PIT", 0.1, -0.1)):
+                x._team(t)
+                x.att[t], x.dfn[t] = a, d
+            return x
+        off = two_teams(replace_params(prm, open_w=0.0))
+        off.new_season(20262027)
+        self.assertAlmostEqual(off.att["SJS"] - off.dfn["SJS"], -0.2)
+        other = two_teams(prm)
+        other.new_season(20252026)  # no prices for that season
+        self.assertAlmostEqual(other.att["SJS"] - other.dfn["SJS"], -0.2)
+
+    def test_prices_to_chances(self):
+        from nhlf import preseason
+        self.assertEqual(preseason.event_ticker(20262027), "KXNHLPLAYOFF-27")
+        self.assertAlmostEqual(preseason.chance({"bid": .55, "ask": .60, "prev": .5}), .575)
+        self.assertEqual(preseason.chance({"bid": .05, "ask": .40, "prev": .2}), .2)   # too wide: last trade
+        self.assertEqual(preseason.chance({"bid": 0, "ask": .02, "prev": .01}), .01)
+        raw = {f"T{i}": .3 + .02 * i for i in range(32)}
+        got = preseason.normalise(raw)
+        self.assertAlmostEqual(sum(got.values()), 16, places=6)
+        order = sorted(raw, key=raw.get)
+        self.assertEqual(order, sorted(got, key=got.get))
+        a, b = preseason.fit_line([0, 1, 2], [1, 3, 5])
+        self.assertAlmostEqual(a, 1)
+        self.assertAlmostEqual(b, 2)
+
+    def test_settings_carry_the_opening_strengths_but_never_save_them(self):
+        from dataclasses import asdict
+        from nhlf import model
+        saved = backtest.PARAMS_PATH, backtest.OPENING_PATH
+        with tempfile.TemporaryDirectory() as d:
+            backtest.PARAMS_PATH, backtest.OPENING_PATH = Path(d) / "p.json", Path(d) / "o.json"
+            try:
+                backtest.OPENING_PATH.write_text(json.dumps({"20262027": {"teams": {"SJS": 0.1}, "map": [0, 1]}}))
+                self.assertEqual(backtest.load_m2_params().opening, {"20262027": {"SJS": 0.1}})
+                m2 = backtest.load_m2_params()
+                backtest.save_params(model.TeamParams(), model.EloParams(), 0.54, m2=m2)
+                self.assertNotIn("opening", json.loads(backtest.PARAMS_PATH.read_text())["m2"])
+                self.assertEqual(backtest.load_m2_params().opening, {"20262027": {"SJS": 0.1}})
+                self.assertEqual(backtest.load_m2_params(with_pick=False).open_w, 0.0)
+                self.assertIn("opening", asdict(m2))
+            finally:
+                backtest.PARAMS_PATH, backtest.OPENING_PATH = saved
+
+
+def replace_params(p, **ch):
+    from dataclasses import replace
+    return replace(p, **ch)
+
+
 if __name__ == "__main__":
     unittest.main()
