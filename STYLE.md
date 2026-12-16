@@ -55,5 +55,5 @@ showed nothing at all. Finishing talent is the only one leaning the right way. I
 checking again at the end of the season, not worth adding now.
 
 What free data can't show is true tactics: forecheck systems, zone entries and exits, passing.
-That needs tracking data. The NHL's free EDGE stats (skating speed, zone time) are the next
-place to look.
+That needs tracking data. The NHL's free EDGE stats (skating speed, zone time) were tested
+next: [EDGE.md](EDGE.md).
