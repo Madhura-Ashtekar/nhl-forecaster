@@ -299,6 +299,9 @@ class M2Model(TeamModel):
         super().__init__(params or M2Params())
         self.records = records or {}       # season -> player id -> record (players.records)
         self.values: dict[int, float] = {}  # this season's skater values
+        # True: a game with no lineup known is played by the usual lineup, not the recent
+        # regulars (preseason.py, whose recent regulars are last spring's, injuries and all)
+        self.unknown_lineup_is_usual = False
         self.dressed: dict[str, dict[int, float]] = {}  # team -> skater -> faded games dressed (l_usage)
         self.recent: dict[str, dict[int, float]] = {}   # the same, fading by RECENT_USAGE
         self.player_names: dict[int, str] = {}
@@ -372,6 +375,8 @@ class M2Model(TeamModel):
         if usual is None:
             return 0.0
         if not skaters:
+            if self.unknown_lineup_is_usual:
+                return 0.0
             recent = self.recent_strength(team)
             return recent - usual if recent is not None else 0.0
         tonight = sum(self.value(pid) for pid in skaters) * FULL_LINEUP / len(skaters)

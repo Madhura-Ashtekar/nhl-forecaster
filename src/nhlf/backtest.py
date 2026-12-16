@@ -490,7 +490,7 @@ def report(rows, team, elo, home_rate, tune_rows, m2=None, parts=None, ot_use=No
     L.append("```json")
     out = {"team_v1": asdict(team), "elo": asdict(elo), "home_rate": round(home_rate, 4)}
     if m2 is not None:
-        out = {"m2": asdict(m2), **out}
+        out = {"m2": {k: v for k, v in asdict(m2).items() if k != "opening"}, **out}
     L.append(json.dumps(out, indent=2))
     L.append("```\n")
     L.append("## Caveats\n")

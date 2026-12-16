@@ -325,6 +325,7 @@ def main(argv=None) -> int:
             st = kalshi.save_prices(conn)
             print(f"kalshi: {st['matched']} games matched, {st['priced']} priced at puck drop "
                   f"({st['fetched']} downloaded, {st['cached']} from the cache)")
+        if args.preseason or not args.no_download:
             from . import preseason
             print(preseason.update(conn, force=args.preseason))
         from . import marketcheck

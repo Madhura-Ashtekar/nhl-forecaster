@@ -606,6 +606,23 @@ def _goalie_record(conn, name: str) -> str:
             f"{'fewer' if share <= 0 else 'more'} goals than expected from the shots he faced")
 
 
+def opening_note(team: str) -> str:
+    """Where the market and the model had the team at the start of this season, when this
+    season's settings open part of the way to the market (preseason.py)."""
+    from . import backtest
+    w = backtest.load_m2_params().open_w
+    if not w or not backtest.OPENING_PATH.exists():
+        return ""
+    d = json.loads(backtest.OPENING_PATH.read_text()).get(str(config.CURRENT_SEASON)) or {}
+    mk, mine = (d.get("market_playoffs") or {}).get(team), (d.get("model_playoffs") or {}).get(team)
+    if mk is None or mine is None:
+        return ""
+    how = "half way" if abs(w - 0.5) < 1e-9 else f"{round(100 * w)}% of the way"
+    return (f'<p class="sub">Season start: Kalshi put {_e(team)}\'s chance of making the playoffs at '
+            f'{_pct(mk)}; the model\'s own ratings said {_pct(mine)}. The model opened {how} between '
+            f'the two, and results have moved it since.</p>')
+
+
 def team_page(conn, team: str, now: datetime | None = None) -> str | None:
     now = now or util.utcnow()
     row = conn.execute("SELECT * FROM teams WHERE abbrev = ?", (team,)).fetchone()
@@ -710,6 +727,7 @@ def team_page(conn, team: str, now: datetime | None = None) -> str | None:
 <h2>Next game</h2>
 {game_html}
 {season_html}
+{opening_note(team)}
 <h2>Out of the lineup</h2>
 <div class="card">{effect}{"<ul class='plain'>" + "".join(out_rows) + "</ul>" if out_rows else "<span class='sub'>Nobody listed.</span>"}</div>
 <h2>Projected lineup <span class="sub" style="text-transform:none;letter-spacing:0;font-weight:400">({updated})</span></h2>

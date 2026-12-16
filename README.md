@@ -26,13 +26,18 @@ Report card's verdicts need a few months of saved predictions.
   seasons after each pick, that beats fixed settings by 0.0006 log loss per game (± 0.0002)
   over 2021‑22 → 2026‑27. From 2026‑27 the pick is taught by the market instead: the
   variant whose chances came closest to Kalshi's prices on the seasons before (a far less
-  noisy target than wins and losses). This season's pick is the **luck fade with a smaller
-  home edge** (0.07 instead of 0.09); checked on 2026‑27's results so far it's 0.0010 per
-  game better (± 0.0008) than the results rule's pick.
+  noisy target than wins and losses). This season's pick is the **luck fade, a smaller
+  home edge** (0.07 instead of 0.09) **and opening ratings from the market** (below);
+  checked on 2026‑27's results so far it's 0.0029 per game better (± 0.0024) than the
+  results rule's pick, and taught the other way round (on 2026‑27's prices, checked on
+  2025‑26's results) 0.0019 better (± 0.0008). The market opening by itself: 0.0012 better
+  on 2025‑26 (± 0.0005), 0.0019 so far this season (± 0.0022, still noise). Its fair rival,
+  pulling every team toward average over the summer with no market, did 0.0016 better on
+  2025‑26 but 0.0010 worse this season.
 - How does it compare with the market? [MARKET.md](MARKET.md): on 1,847 games since
-  2025‑26, Kalshi's price an hour before puck drop beats the model by 0.0034 log loss per
-  game (± 0.0020), and blending the two adds nothing to the market. That's the honest
-  ceiling: the model is about 70% of the way from Elo to the market.
+  2025‑26, Kalshi's price an hour before puck drop beats the model by 0.0029 log loss per
+  game (± 0.0019), and blending the two adds nothing to the market. On 2026‑27 so far, with
+  this season's settings (market opening included), the gap is 0.0008 (0.6489 vs 0.6481).
 - Predictions are saved before every game, so they can be checked honestly later.
 - The live chance: [LIVE_BACKTEST.md](LIVE_BACKTEST.md). On every minute of 6,560 test
   games its log loss is 0.4921 (score and time alone: 0.5079), it's calibrated within 1.7
@@ -46,8 +51,8 @@ Report card's verdicts need a few months of saved predictions.
 - Blind test: [BLIND_TEST.md](BLIND_TEST.md) predicts the last few days' games with their
   results hidden, locks the predictions in a file, proves nothing leaked (made-up results
   leave every prediction identical), then scores them. It's a leak check first: a couple
-  of weeks of games is too few to measure skill. 30 Nov–14 Dec 2026: 71 of 106 right with
-  63.6 expected, log loss 0.6240 (Elo 0.6460, home team always 0.6975).
+  of weeks of games is too few to measure skill. 30 Nov–14 Dec 2026: 72 of 106 right with
+  63.7 expected, log loss 0.6183 (Elo 0.6460, home team always 0.6975).
 
 **Not in this repository:** the database and downloaded data (`data/`), logs, and the
 saved pages the parser tests use. `python3 -I run.py init` and `backfill` rebuild the data;
@@ -59,6 +64,7 @@ the parser tests skip without the saved pages. Standard library only; built and 
 |---|---|---|
 | Betting odds (moneyline, puck line, total), with the game state at the time | NHL feed | every minute during games, 5 min before them, hourly otherwise |
 | Kalshi prediction-market price of each game in the next 3 days (`market_quotes`), and each finished game's price the hour before and 6 h before (`market_prices`) | Kalshi public market data | every 15 min on game days, every 3 h otherwise |
+| Kalshi's "makes the playoffs" prices at noon UTC on opening day, and the team strengths they imply (`data/models/opening.json`) | Kalshi public market data + the season simulator | once a season, on opening day |
 | Starting goalies, projected and confirmed, for today and tomorrow | Daily Faceoff | every 15 min on game days, every 3 h otherwise |
 | Lineups, power-play and penalty-kill units, injuries | Daily Faceoff | hourly for teams still to play today; all 32 teams daily |
 | Standings | NHL feed | every 3 h |
@@ -95,6 +101,7 @@ python3 -I run.py backtest-trust        # check the trust score on past seasons 
 python3 -I run.py blind-test --days 5   # predict recent games blind, check for leaks, score (BLIND_TEST.md)
 python3 -I run.py backtest-rolling      # re-tune each season on the ones before, pick this season's (ROLLING.md)
 python3 -I run.py kalshi                # download Kalshi's past prices, compare the model with the market (MARKET.md)
+python3 -I run.py kalshi --preseason    # ...and work out every season's opening ratings from the market again
 python3 -I run.py run season            # simulate the season now (normally each morning)
 python3 -I run.py run season-schedule   # fetch the whole season's schedule (normally daily)
 python3 -I run.py season-history        # replay this season's odds for past dates (for the charts)
@@ -132,6 +139,19 @@ hands back when the code changes, so edits take effect within about two minutes.
   15 Dec the model's "usual" has a long memory, so a regular out for weeks (MacKinnon
   since 12 Nov) still counts as missing; the app's "vs. usual" lines, the Missing list and
   the trust flags still mean the last 20 games or so.
+- **Opening ratings from the market** (preseason.py; part of this season's pick): over the
+  summer the ratings carry last season, but the market knows the trades, signings and
+  injuries, and October was the model's worst month against it. So on opening day the
+  app reads Kalshi's "makes the playoffs" price for every team (at noon UTC, before any
+  game) and turns it into a team strength: it simulates the season with the model (each
+  team at its usual lineup) and moves each team's own rating by the gap between the
+  market's chance and the simulated one, at the rate strength buys playoff chances across
+  the league. A team the market agrees with stays put, whatever its division or schedule.
+  Each team then starts half way between its own rating and the market's, and results
+  take over from there. For 2026‑27 the market saw San Jose at 57% to make the playoffs
+  where the model had 25%, and Pittsburgh at 27% where it had 67%. A new season needs
+  only `config.CURRENT_SEASON` moved on and `backtest-rolling` run again; the opening
+  strengths are worked out on their own on opening day (the `kalshi` job).
 - **Home edge** 0.09 in scoring rate (tuned on 2016–21); this season 0.07, the market's
   pick (ROLLING.md): home teams have won less often lately, and the market saw it first.
 - **Luck fade** (part of this season's pick, ROLLING.md): the ratings learn mostly from goals,
@@ -258,6 +278,7 @@ incoming connections.
 | `BACKTEST.md` | The pre-game backtest report |
 | `ROLLING.md` | Re-tuning every season, and this season's pick |
 | `MARKET.md` | The model vs. Kalshi's prices on every game since 2025‑26 |
+| `data/models/opening.json` | Each season's opening strengths from Kalshi's preseason playoff prices, with the prices and the model's own view |
 | `data/history/kalshi/candles/` | Kalshi's hourly prices before each past game (settled, so never fetched twice) |
 | `LIVE_BACKTEST.md` | The live win chance's backtest report |
 | `SEASON_BACKTEST.md` | The season and playoff odds' backtest report |

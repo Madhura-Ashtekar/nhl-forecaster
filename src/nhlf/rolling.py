@@ -69,6 +69,9 @@ MARKET_EXTRAS = {
     "home ice 0.07 + luck fade + market opening 0.25": {"home": 0.07, **LUCK, "open_w": 0.25},
     "home ice 0.07 + luck fade + market opening 0.5": {"home": 0.07, **LUCK, "open_w": 0.5},
     "home ice 0.07 + luck fade + market opening 0.75": {"home": 0.07, **LUCK, "open_w": 0.75},
+    # controls: plain regression to the mean over the summer, no market (a fair rival to the opening)
+    "home ice 0.07 + luck fade + carry 0.9": {"home": 0.07, **LUCK, "carry": 0.9},
+    "home ice 0.07 + luck fade + carry 0.8": {"home": 0.07, **LUCK, "carry": 0.8},
 }
 ALL = {**MENU, **MARKET_EXTRAS}
 
@@ -194,6 +197,28 @@ def market_reverse(rows, mscores, picks: dict) -> dict:
     return out
 
 
+def without_opening(name: str) -> str | None:
+    """The variant with the same changes as `name` but no market opening, if there is one."""
+    ch = ALL.get(name) or {}
+    if not ch.get("open_w"):
+        return None
+    rest = {k: v for k, v in ch.items() if k != "open_w"}
+    return next((k for k, v in ALL.items() if v == rest), BASE if not rest else None)
+
+
+def opening_alone(rows, picks: dict) -> dict:
+    """What the market opening adds by itself: each season's pick against the same settings
+    without it (the checks above compare against the results rule's pick, so they also count
+    the other changes)."""
+    out = {}
+    for s, k in picks.items():
+        other = without_opening(k)
+        if other:
+            mean, se, n = _change(rows, s, k, other)
+            out[s] = {"pick": k, "without": other, "change": mean, "se": se, "n": n}
+    return out
+
+
 def evaluate(rows, names=None) -> dict:
     names = names or list(MENU)
     scores = season_scores(rows, names)
@@ -270,6 +295,16 @@ def report(ev: dict, base: model.M2Params) -> str:
                   f"{', '.join(_season(t) for t in c['taught_on'])}'s prices, the market picks {c['pick']}; "
                   f"on {_season(s)}'s results that changes log loss by {c['change']:+.4f} (± {c['se']:.4f}) "
                   f"against that season's results pick ({c['results_pick']}), over {c['n']} games."]
+        alone = ev.get("opening_alone") or {}
+        if alone:
+            L += ["", "**The market opening by itself**, against the same settings without it:"]
+            for s, c in sorted(alone.items()):
+                L.append(f"- {_season(s)}{' so far' if s == cur else ''}: {c['change']:+.4f} per game "
+                         f"(± {c['se']:.4f}) over {c['n']} games ({c['pick']} vs {c['without']})")
+            L += ["", "The carry variants are a fair rival: they pull every team toward average over the "
+                  "summer, with no market at all. Picking by closeness to the market favours any variant that "
+                  "borrows the market's own preseason view, so these results checks matter more than the "
+                  "cross-entropy table."]
         L += ["", "Caveat: the extra variants were written after seeing, on 2025-27, that the model rated home "
               "teams higher than the market did and fell furthest behind it in October (hence the market "
               "opening, preseason.py). The forward check is one part-season so far. Treat the gain as "
@@ -295,7 +330,8 @@ def report(ev: dict, base: model.M2Params) -> str:
           f"Base settings: tuned by `backtest` on {_season(min(backtest.TUNE_SEASONS))} to "
           f"{_season(max(backtest.TUNE_SEASONS))}, with the overtime split refitted on every completed season "
           "(the same for every variant).", "",
-          "```json", json.dumps({k: v for k, v in asdict(base).items()}, indent=2), "```", ""]
+          "```json", json.dumps({k: v for k, v in asdict(base).items() if k != "opening"}, indent=2),
+          "```", ""]
     return "\n".join(L)
 
 
@@ -329,6 +365,9 @@ def run(conn, log=print) -> dict:
         name, rule = pick(ev["scores"], ev["names"], cur), "results"
     ev["this_season"] = name
     ev["market_reverse"] = market_reverse(rows, ev["market_scores"], ev["picks"])
+    alone = {s: c["pick"] for s, c in ev["market_check"].items()}
+    alone.update({s: c["pick"] for s, c in ev["market_reverse"].items()})
+    ev["opening_alone"] = opening_alone(rows, alone)
     save_pick(cur, name, ALL[name], ev, rule)
     (config.ROOT / "ROLLING.md").write_text(report(ev, base))
     return ev

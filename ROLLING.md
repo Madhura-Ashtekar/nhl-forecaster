@@ -23,27 +23,33 @@ Caveat: the menu was written after earlier experiments had looked at the seasons
 
 ## Taught by the market
 
-Kalshi's closing prices exist from 2025-26 (`kalshi`, MARKET.md). A market price is a much less noisy target than a win or a loss, so for a season with market prices before it, the pick is the variant whose chances came closest to the market's (lowest cross-entropy; the menu above plus 12 combinations). Every variant's chances are still blind and walk-forward.
+Kalshi's closing prices exist from 2025-26 (`kalshi`, MARKET.md). A market price is a much less noisy target than a win or a loss, so for a season with market prices before it, the pick is the variant whose chances came closest to the market's (lowest cross-entropy; the menu above plus 14 combinations). Every variant's chances are still blind and walk-forward.
 
 | Variant | 2025-26 (1312 games) | 2026-27 (535 games) |
 |---|---|---|
-| home ice 0.07 + luck fade + market opening 0.5 | 0.67566 | 0.66954 |
-| home ice 0.07 + luck fade + market opening 0.25 | 0.67596 | 0.66950 |
-| luck fade + market opening 0.5 | 0.67586 | 0.66985 |
-| home ice 0.07 + luck fade + market opening 0.75 | 0.67568 | 0.67009 |
+| home ice 0.07 + luck fade + market opening 0.5 | 0.67568 | 0.66953 |
+| home ice 0.07 + luck fade + market opening 0.25 | 0.67596 | 0.66943 |
+| luck fade + market opening 0.5 | 0.67587 | 0.66984 |
+| home ice 0.07 + luck fade + market opening 0.75 | 0.67573 | 0.67026 |
+| home ice 0.07 + luck fade + carry 0.9 | 0.67651 | 0.66992 |
+| home ice 0.07 + luck fade + carry 0.8 | 0.67654 | 0.66997 |
 | home ice 0.07 + luck fade | 0.67659 | 0.67003 |
 | home ice 0.05 + luck fade | 0.67676 | 0.67008 |
-| on-ice impact 0.5 + luck fade | 0.67669 | 0.67020 |
-| goalie weight 1.0 + luck fade | 0.67662 | 0.67035 |
 | today's settings | 0.67700 | 0.67063 |
 
 Cross-entropy against the market's price, the 8 closest variants and today's settings (the market against itself would score its own entropy, the floor).
 
-**Checked on 2026-27's results so far** (535 games): the market's pick (home ice 0.07 + luck fade + market opening 0.5) changed log loss by **-0.0023 per game (± 0.0021)** compared with the results rule's pick (luck fade 20 games, 0.1).
+**Checked on 2026-27's results so far** (535 games): the market's pick (home ice 0.07 + luck fade + market opening 0.5) changed log loss by **-0.0029 per game (± 0.0024)** compared with the results rule's pick (luck fade 20 games, 0.1).
 
-Backwards in time, as a second check: taught on 2026-27's prices, the market picks home ice 0.07 + luck fade + market opening 0.25; on 2025-26's results that changes log loss by -0.0020 (± 0.0007) against that season's results pick (luck fade 20 games, 0.1), over 1312 games.
+Backwards in time, as a second check: taught on 2026-27's prices, the market picks home ice 0.07 + luck fade + market opening 0.25; on 2025-26's results that changes log loss by -0.0019 (± 0.0008) against that season's results pick (luck fade 20 games, 0.1), over 1312 games.
 
-Caveat: the extra variants were written after seeing that the model rated home teams higher than the market did on 2025-27, and the forward check is one part-season so far. Treat the gain as small and unproven until more of this season is in.
+**The market opening by itself**, against the same settings without it:
+- 2025-26: -0.0012 per game (± 0.0005) over 1312 games (home ice 0.07 + luck fade + market opening 0.25 vs home ice 0.07 + luck fade)
+- 2026-27 so far: -0.0019 per game (± 0.0022) over 535 games (home ice 0.07 + luck fade + market opening 0.5 vs home ice 0.07 + luck fade)
+
+The carry variants are a fair rival: they pull every team toward average over the summer, with no market at all. Picking by closeness to the market favours any variant that borrows the market's own preseason view, so these results checks matter more than the cross-entropy table.
+
+Caveat: the extra variants were written after seeing, on 2025-27, that the model rated home teams higher than the market did and fell furthest behind it in October (hence the market opening, preseason.py). The forward check is one part-season so far. Treat the gain as promising, not proven, until more of this season is in.
 
 ## Every variant, season by season
 
@@ -89,76 +95,6 @@ Base settings: tuned by `backtest` on 2016-17 to 2020-21, with the overtime spli
   "luck_games": 0,
   "luck_c": 0.0,
   "open_w": 0.0,
-  "opening": {
-    "20252026": {
-      "ANA": -0.08747,
-      "BOS": -0.12384,
-      "BUF": -0.06045,
-      "CAR": 0.16242,
-      "CBJ": -0.07361,
-      "CGY": -0.11272,
-      "CHI": -0.22864,
-      "COL": 0.16982,
-      "DAL": 0.18173,
-      "DET": -0.08986,
-      "EDM": 0.19949,
-      "FLA": 0.10307,
-      "LAK": 0.09565,
-      "MIN": 0.05746,
-      "MTL": -0.00413,
-      "NJD": 0.10561,
-      "NSH": -0.11272,
-      "NYI": -0.08276,
-      "NYR": 0.05536,
-      "OTT": 0.04301,
-      "PHI": -0.1048,
-      "PIT": -0.1627,
-      "SEA": -0.15904,
-      "SJS": -0.19611,
-      "STL": 0.01139,
-      "TBL": 0.15199,
-      "TOR": 0.10818,
-      "UTA": -0.00607,
-      "VAN": -0.0119,
-      "VGK": 0.18595,
-      "WPG": 0.08848,
-      "WSH": 0.04709
-    },
-    "20262027": {
-      "ANA": 0.00508,
-      "BOS": -0.0744,
-      "BUF": 0.01226,
-      "CAR": 0.17404,
-      "CBJ": -0.03608,
-      "CGY": -0.17252,
-      "CHI": -0.12252,
-      "COL": 0.18796,
-      "DAL": 0.12153,
-      "DET": -0.09135,
-      "EDM": 0.15037,
-      "FLA": 0.14339,
-      "LAK": 0.02866,
-      "MIN": 0.12153,
-      "MTL": 0.0457,
-      "NJD": 0.01949,
-      "NSH": -0.08916,
-      "NYI": -0.08484,
-      "NYR": -0.04158,
-      "OTT": -0.01628,
-      "PHI": -0.02343,
-      "PIT": -0.08484,
-      "SEA": -0.12517,
-      "SJS": 0.02682,
-      "STL": -0.06635,
-      "TBL": 0.12153,
-      "TOR": 0.01226,
-      "UTA": 0.05357,
-      "VAN": -0.18452,
-      "VGK": 0.14683,
-      "WPG": -0.08916,
-      "WSH": 0.08104
-    }
-  },
   "g_weight": 1.5,
   "g_prior": 400.0,
   "g_memory": 200,

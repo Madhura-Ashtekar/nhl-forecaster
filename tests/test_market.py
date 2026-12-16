@@ -167,29 +167,92 @@ class MarketTaughtPickTests(unittest.TestCase):
 class OpeningTests(unittest.TestCase):
     def test_new_season_moves_net_rating_part_way_to_the_market(self):
         from nhlf import model
-        prm = model.M2Params(carry=1.0, open_w=0.5, opening={"20262027": {"SJS": 0.2, "PIT": -0.2}})
-        m = model.TeamModel(prm)
-        for t, a, d in (("SJS", -0.1, 0.1), ("PIT", 0.1, -0.1), ("SEA", 0.0, 0.0)):
-            m._team(t)
-            m.att[t], m.dfn[t] = a, d
-        m.new_season(20262027)
-        net = {t: m.att[t] - m.dfn[t] for t in m.att}
-        self.assertAlmostEqual(net["SJS"], 0.0)     # from -0.2 half way to +0.2
-        self.assertAlmostEqual(net["PIT"], 0.0)
-        self.assertAlmostEqual(net["SEA"], 0.0)     # not in the market's list: untouched
-        self.assertAlmostEqual(m.att["SJS"] + m.dfn["SJS"], 0.0)  # attack and defence share it
-        def two_teams(p):  # the season start centres ratings, so keep the average at 0
-            x = model.TeamModel(p)
-            for t, a, d in (("SJS", -0.1, 0.1), ("PIT", 0.1, -0.1)):
-                x._team(t)
-                x.att[t], x.dfn[t] = a, d
-            return x
-        off = two_teams(replace_params(prm, open_w=0.0))
+        targets = {"20262027": {"SJS": 0.2, "PIT": -0.2}}
+
+        def built(open_w):  # ratings off-centre, and a summer carry below 1, so centring does work
+            m = model.TeamModel(model.M2Params(carry=0.8, open_w=open_w, opening=targets))
+            for t, a, d in (("SJS", -0.1, 0.1), ("PIT", 0.1, -0.1), ("SEA", 0.06, 0.0)):
+                m._team(t)
+                m.att[t], m.dfn[t] = a, d
+            return m
+
+        off, on = built(0.0), built(0.5)
         off.new_season(20262027)
-        self.assertAlmostEqual(off.att["SJS"] - off.dfn["SJS"], -0.2)
-        other = two_teams(prm)
+        on.new_season(20262027)
+        net = lambda m, t: m.att[t] - m.dfn[t]
+        self.assertAlmostEqual(net(off, "SJS"), -0.176)   # centred and carried, nothing else
+        self.assertAlmostEqual(net(off, "SEA"), 0.032)
+        for t in ("SJS", "PIT"):                           # half way from the carried rating
+            self.assertAlmostEqual(net(on, t), net(off, t) + 0.5 * (targets["20262027"][t] - net(off, t)))
+        self.assertAlmostEqual(net(on, "SEA"), net(off, "SEA"))   # not in the market's list: untouched
+        self.assertAlmostEqual(on.att["SJS"] + on.dfn["SJS"], off.att["SJS"] + off.dfn["SJS"])  # split evenly
+        other = built(0.5)
         other.new_season(20252026)  # no prices for that season
-        self.assertAlmostEqual(other.att["SJS"] - other.dfn["SJS"], -0.2)
+        self.assertAlmostEqual(net(other, "SJS"), net(off, "SJS"))
+
+    def test_market_strengths_keep_each_teams_own_offset(self):
+        from nhlf import preseason
+        s = {"A": 0.1, "B": 0.0, "C": -0.1, "D": 0.05}
+        e = {"A": 0.0, "B": 0.3, "C": -0.2, "D": 0.1}   # what divisions, schedule, injuries do to the sims
+        sim = {t: preseason._sig(10 * s[t] + e[t]) for t in s}
+        mkt = dict(sim, C=preseason._sig(preseason._logit(sim["C"]) + 0.5))   # the market likes C more
+        got, beta = preseason.invert(s, sim, mkt)
+        _, slope = preseason.fit_line(list(s.values()), [preseason._logit(sim[t]) for t in s])
+        self.assertAlmostEqual(beta, 1 / slope)
+        self.assertAlmostEqual(got["A"] - got["B"], s["A"] - s["B"])   # agreed: gap kept, offset ignored
+        self.assertAlmostEqual(got["A"] - got["D"], s["A"] - s["D"])
+        self.assertAlmostEqual(got["C"] - got["A"], s["C"] - s["A"] + beta * 0.5)
+        self.assertAlmostEqual(sum(got.values()), sum(s.values()))     # centred on the model's average
+
+    def test_unknown_lineup_can_count_as_the_usual_one(self):
+        from nhlf import model
+        m = model.M2Model(model.M2Params())
+        m.values = {1: 1.0}
+        m.usual_strength = lambda t: 10.0
+        m.recent_strength = lambda t: 7.0      # recent regulars weaker: last spring's injuries
+        self.assertAlmostEqual(m.lineup_delta("FLA", None), -3.0)
+        m.unknown_lineup_is_usual = True
+        self.assertEqual(m.lineup_delta("FLA", None), 0.0)
+        self.assertNotEqual(m.lineup_delta("FLA", [1]), 0.0)   # a known lineup still counts
+
+    def test_price_moment_is_before_any_opener(self):
+        from nhlf import preseason
+        self.assertEqual(preseason.price_moment("2026-09-29", "2026-09-29T23:00:00Z").hour, 12)
+        self.assertEqual(preseason.price_moment("2024-10-04", "2024-10-04T17:00:00Z").hour, 12)  # Prague
+        self.assertEqual(preseason.price_moment("2027-10-01", "2027-10-01T10:00:00Z").hour, 9)   # an Asian opener
+        self.assertEqual(preseason.price_moment("2026-09-29").hour, 12)
+
+    def test_incomplete_prices_are_noted_and_retried_for_a_week(self):
+        from datetime import datetime, timezone
+        from nhlf import db, preseason
+        conn = db.connect(":memory:")
+        db.upsert_games(conn, [{"game_id": 1, "season": 20262027, "game_type": 2, "game_date": "2026-09-29",
+                                "start_utc": "2026-09-29T23:00:00Z", "away": "SEA", "home": "SJS", "state": "FUT",
+                                "away_score": None, "home_score": None, "period": None, "clock": None,
+                                "last_period_type": None}], "2026-09-01T00:00:00Z")
+        calls = []
+        saved = backtest.OPENING_PATH, preseason.fetch_prices, preseason.season.divisions_now
+        at = lambda s: datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            backtest.OPENING_PATH = Path(d) / "o.json"
+            preseason.fetch_prices = lambda s, when, opts=None: calls.append(when) or {"SJS": {"prev": 0.5}}
+            preseason.season.divisions_now = lambda c: {"SJS": "P", "SEA": "P"}
+            try:
+                self.assertIn("up to date", preseason.update(conn, at("2026-09-29T11:00"), log=lambda *_: None))
+                self.assertEqual(calls, [])                                   # before the price moment
+                self.assertIn("skipped", preseason.update(conn, at("2026-09-29T13:00"), log=lambda *_: None))
+                self.assertEqual(calls, [at("2026-09-29T12:00")])
+                self.assertNotIn("teams", json.loads(backtest.OPENING_PATH.read_text())["20262027"])
+                self.assertEqual(backtest.load_opening(), {})                 # a skip opens nothing
+                preseason.update(conn, at("2026-09-29T15:00"), log=lambda *_: None)
+                self.assertEqual(len(calls), 1)                               # not again so soon
+                preseason.update(conn, at("2026-09-29T19:30"), log=lambda *_: None)
+                self.assertEqual(len(calls), 2)                               # 6 hours on: again
+                preseason.update(conn, at("2026-10-08T12:00"), log=lambda *_: None)
+                self.assertEqual(len(calls), 2)                               # after a week: left alone
+            finally:
+                backtest.OPENING_PATH, preseason.fetch_prices, preseason.season.divisions_now = saved
+                conn.close()
 
     def test_prices_to_chances(self):
         from nhlf import preseason
@@ -208,7 +271,7 @@ class OpeningTests(unittest.TestCase):
 
     def test_settings_carry_the_opening_strengths_but_never_save_them(self):
         from dataclasses import asdict
-        from nhlf import model
+        from nhlf import config, model
         saved = backtest.PARAMS_PATH, backtest.OPENING_PATH
         with tempfile.TemporaryDirectory() as d:
             backtest.PARAMS_PATH, backtest.OPENING_PATH = Path(d) / "p.json", Path(d) / "o.json"
@@ -220,7 +283,38 @@ class OpeningTests(unittest.TestCase):
                 self.assertNotIn("opening", json.loads(backtest.PARAMS_PATH.read_text())["m2"])
                 self.assertEqual(backtest.load_m2_params().opening, {"20262027": {"SJS": 0.1}})
                 self.assertEqual(backtest.load_m2_params(with_pick=False).open_w, 0.0)
+                p = json.loads(backtest.PARAMS_PATH.read_text())
+                p["season_pick"] = {"season": config.CURRENT_SEASON, "changes": {"open_w": 0.5}}
+                backtest.PARAMS_PATH.write_text(json.dumps(p))
+                self.assertEqual(backtest.load_m2_params().open_w, 0.5)
+                self.assertEqual(backtest.load_m2_params(with_pick=False).open_w, 0.0)  # past seasons: off
                 self.assertIn("opening", asdict(m2))
+            finally:
+                backtest.PARAMS_PATH, backtest.OPENING_PATH = saved
+
+
+class OpeningNoteTests(unittest.TestCase):
+    def test_team_page_note_only_when_this_season_opens_toward_the_market(self):
+        from dataclasses import asdict
+        from nhlf import config, model, web
+        saved = backtest.PARAMS_PATH, backtest.OPENING_PATH
+        with tempfile.TemporaryDirectory() as d:
+            backtest.PARAMS_PATH, backtest.OPENING_PATH = Path(d) / "p.json", Path(d) / "o.json"
+            try:
+                backtest.OPENING_PATH.write_text(json.dumps({str(config.CURRENT_SEASON): {
+                    "teams": {"SJS": 0.03}, "market_playoffs": {"SJS": 0.57}, "model_playoffs": {"SJS": 0.31}}}))
+                m2 = {k: v for k, v in asdict(model.M2Params()).items() if k != "opening"}
+                base = {"team_v1": asdict(model.TeamParams()), "elo": asdict(model.EloParams()), "m2": m2,
+                        "home_rate": 0.54}
+                backtest.PARAMS_PATH.write_text(json.dumps(base))
+                self.assertEqual(web.opening_note("SJS"), "")          # no pick: the model didn't use it
+                base["season_pick"] = {"season": config.CURRENT_SEASON, "changes": {"open_w": 0.5}}
+                backtest.PARAMS_PATH.write_text(json.dumps(base))
+                note = web.opening_note("SJS")
+                self.assertIn("57%", note)
+                self.assertIn("31%", note)
+                self.assertIn("half way", note)
+                self.assertEqual(web.opening_note("XXX"), "")
             finally:
                 backtest.PARAMS_PATH, backtest.OPENING_PATH = saved
 

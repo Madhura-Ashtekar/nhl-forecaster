@@ -153,7 +153,8 @@ def injury_shift(m2: model.M2Model, team: str, skaters: list) -> float:
     return 2 * model.LINEUP_SCALE * (m2.lineup_delta(team, skaters) - m2.lineup_delta(team, None))
 
 def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, tuple[str, str]],
-          m2prm=None, records=None, latest_lineups: dict | None = None, replay: bool = True) -> Setup:
+          m2prm=None, records=None, latest_lineups: dict | None = None, replay: bool = True,
+          usual_lineups: bool = False) -> Setup:
     """Set up a simulation of `season` from `as_of` (an ET date).
 
     replay=True (the backtest): games on or after as_of are hidden from the model even if
@@ -188,6 +189,7 @@ def build(all_games: list[dict], season: int, as_of: str, divisions: dict[str, t
     last_lineup: dict[str, list] = {}
 
     m2 = model.M2Model(m2prm, records)
+    m2.unknown_lineup_is_usual = usual_lineups  # every future game with each team's usual lineup
     preds = {}
     for g, pred in model.walk(games, [m2]):
         if g["game_id"] in future_ids:

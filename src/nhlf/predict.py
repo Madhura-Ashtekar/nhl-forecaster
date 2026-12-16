@@ -82,7 +82,11 @@ def settings_version(m2) -> str:
     can be split by model version later."""
     import hashlib
     from dataclasses import asdict
-    return hashlib.sha256(json.dumps(asdict(m2.p), sort_keys=True).encode()).hexdigest()[:10]
+    d = asdict(m2.p)
+    if not d.get("open_w"):  # no market opening: the stamp is what it was before the option existed
+        d.pop("open_w", None)
+        d.pop("opening", None)
+    return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()[:10]
 
 
 def upcoming(conn, now=None) -> list[tuple[dict, dict]]:

@@ -137,8 +137,8 @@ def snapshot_kalshi(ctx: Context) -> str:
         msg = preseason.update(ctx.conn, now, log=lambda *_: None, fetch_opts=kalshi.QUICK)
         if msg != "opening strengths up to date":
             out += "; " + msg
-    except http.FetchError as err:
-        out += f"; preseason prices not read ({err}), tried again next run"
+    except Exception as err:  # never let it cost the live prices above; logged, tried again next run
+        out += f"; preseason prices not read ({type(err).__name__}: {err}), tried again next run"
     return out
 
 

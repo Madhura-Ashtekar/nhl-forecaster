@@ -14,14 +14,14 @@ The model's numbers are blind and walk-forward: each day predicted before any of
 | **Kalshi, the hour before** | 2026–27 | 535 | 331 (61.9%) | 0.6481 | 0.2283 |
 | **Kalshi, the hour before** | both | 1847 | 1061 (57.4%) | 0.6721 | 0.2398 |
 | **Model, puck drop** | 2025–26 | 1312 | 694 (52.9%) | 0.6856 | 0.2463 |
-| **Model, puck drop** | 2026–27 | 535 | 337 (63.0%) | 0.6494 | 0.2289 |
-| **Model, puck drop** | both | 1847 | 1031 (55.8%) | 0.6751 | 0.2412 |
+| **Model, puck drop** | 2026–27 | 535 | 334 (62.4%) | 0.6489 | 0.2287 |
+| **Model, puck drop** | both | 1847 | 1028 (55.7%) | 0.6750 | 0.2412 |
 | Kalshi, 6 h before | 2025–26 | 1312 | 732 (55.8%) | 0.6818 | 0.2445 |
 | Kalshi, 6 h before | 2026–27 | 535 | 334 (62.4%) | 0.6490 | 0.2287 |
 | Kalshi, 6 h before | both | 1847 | 1066 (57.7%) | 0.6723 | 0.2399 |
 | Model, morning | 2025–26 | 1312 | 706 (53.8%) | 0.6869 | 0.2469 |
-| Model, morning | 2026–27 | 535 | 339 (63.4%) | 0.6528 | 0.2305 |
-| Model, morning | both | 1847 | 1045 (56.6%) | 0.6770 | 0.2422 |
+| Model, morning | 2026–27 | 535 | 334 (62.4%) | 0.6523 | 0.2304 |
+| Model, morning | both | 1847 | 1040 (56.3%) | 0.6769 | 0.2421 |
 | Team-only model (M1) | 2025–26 | 1312 | 713 (54.3%) | 0.6873 | 0.2470 |
 | Team-only model (M1) | 2026–27 | 535 | 317 (59.3%) | 0.6610 | 0.2345 |
 | Team-only model (M1) | both | 1847 | 1030 (55.8%) | 0.6797 | 0.2434 |
@@ -32,16 +32,16 @@ The model's numbers are blind and walk-forward: each day predicted before any of
 | Home team always | 2026–27 | 535 | 277 (51.8%) | 0.6942 | 0.2505 |
 | Home team always | both | 1847 | 962 (52.1%) | 0.6936 | 0.2502 |
 
-- **Puck drop:** the model's log loss minus the market's is **+0.0031 per game (± 0.0019)** over 1847 games (the market is ahead, within the noise).
-- **Games starting on the hour only** (there the price is from the hour just before puck drop; for a :30 start it's 30–45 minutes earlier): +0.0023 (± 0.0021) over 1542 games (the market is ahead, within the noise).
-- **Morning vs. 6 h before:** +0.0047 (± 0.0019) over 1847 games (the market is better).
+- **Puck drop:** the model's log loss minus the market's is **+0.0029 per game (± 0.0019)** over 1847 games (the market is ahead, within the noise).
+- **Games starting on the hour only** (there the price is from the hour just before puck drop; for a :30 start it's 30–45 minutes earlier): +0.0022 (± 0.0021) over 1542 games (the market is ahead, within the noise).
+- **Morning vs. 6 h before:** +0.0046 (± 0.0020) over 1847 games (the market is better).
 - For scale: the model's whole lead over Elo on the test seasons is about 0.004 per game.
 
 ## When they disagree
 
-In 152 games (8.2%) the model and the market were 7 points or more apart. The team the model rated higher than the market won 68 of them (44.7%). Log loss there: model minus market +0.0138 (± 0.0149).
+In 151 games (8.2%) the model and the market were 7 points or more apart. The team the model rated higher than the market won 68 of them (45.0%). Log loss there: model minus market +0.0162 (± 0.0151).
 
-Average gap between the two: 3.2 points; they picked the same winner in 1585 of 1847 games.
+Average gap between the two: 3.2 points; they picked the same winner in 1592 of 1847 games.
 
 ## Does blending help?
 
@@ -50,7 +50,7 @@ The blend works on the log-odds of each: (1 − w) × market + w × model. The w
 | Weight chosen on | w | Scored on | Games | Blend log loss | Market alone | Blend minus market |
 |---|---:|---|---:|---:|---:|---|
 | 2025–26 | 0.00 | 2026–27 | 535 | 0.6481 | 0.6481 | -0.0000 ± 0.0000 |
-| 2026–27 | 0.20 | 2025–26 | 1312 | 0.6820 | 0.6818 | +0.0001 ± 0.0005 |
+| 2026–27 | 0.35 | 2025–26 | 1312 | 0.6823 | 0.6818 | +0.0004 ± 0.0009 |
 
 Best weight on both seasons together (in-sample, for reference): w = 0.05.
 
@@ -60,11 +60,11 @@ Grouped by the favourite's chance.
 
 | Favourite's chance | Market: games | Market said | Won | Model: games | Model said | Won |
 |---|---:|---:|---:|---:|---:|---:|
-| 50–55% | 644 | 52.5% | 51.1% | 708 | 52.5% | 48.2% |
-| 55–60% | 581 | 57.3% | 55.4% | 533 | 57.3% | 54.0% |
-| 60–65% | 363 | 62.3% | 63.4% | 342 | 62.2% | 63.2% |
-| 65–70% | 153 | 67.0% | 62.7% | 171 | 66.9% | 69.0% |
-| 70–100% | 106 | 73.6% | 79.2% | 93 | 73.5% | 73.1% |
+| 50–55% | 644 | 52.5% | 51.1% | 699 | 52.5% | 47.6% |
+| 55–60% | 581 | 57.3% | 55.4% | 528 | 57.3% | 54.2% |
+| 60–65% | 363 | 62.3% | 63.4% | 344 | 62.2% | 63.7% |
+| 65–70% | 153 | 67.0% | 62.7% | 172 | 66.8% | 65.1% |
+| 70–100% | 106 | 73.6% | 79.2% | 104 | 73.6% | 75.0% |
 
 ## Caveats
 
